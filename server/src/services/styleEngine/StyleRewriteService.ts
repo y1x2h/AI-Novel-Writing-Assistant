@@ -1,4 +1,5 @@
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { prisma } from "../../db/prisma";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { isStyleIssueRewritable, selectPresentFragments, type StyleRewriteGuard, type StyleRewriteLedgerEntry, type StyleRewriteRecheck, type StyleRewriteScope, type StyleDetectionReport } from "@ai-novel/shared/types/styleEngine";
 import { styleRewritePrompt } from "../../prompting/prompts/style/style.prompts";
@@ -38,6 +39,8 @@ interface RewriteInput {
   chapterId?: string;
   taskStyleProfileId?: string;
   previewAntiAiRuleIds?: string[];
+  factContextText?: string;
+  protectedTerms?: string[];
   issues: Array<{
     ruleName: string;
     excerpt: string;
@@ -58,6 +61,55 @@ export class StyleRewriteService {
   private readonly fragmentRules = new StyleFragmentRuleService();
   private readonly ledger = new StyleRewriteLedgerService();
 
+  private async resolveFactBoundary(input: Pick<RewriteInput, "novelId" | "chapterId" | "factContextText" | "protectedTerms">): Promise<{
+    factContextText?: string;
+    protectedTerms: string[];
+  }> {
+    const providedFacts = input.factContextText?.trim();
+    const providedTerms = (input.protectedTerms ?? []).map((item) => item.trim()).filter(Boolean);
+    if (providedFacts || !input.novelId?.trim()) {
+      return {
+        ...(providedFacts ? { factContextText: providedFacts } : {}),
+        protectedTerms: providedTerms,
+      };
+    }
+
+    const [characters, chapter] = await Promise.all([
+      prisma.character.findMany({
+        where: { novelId: input.novelId.trim() },
+        take: 10,
+        orderBy: [{ updatedAt: "desc" }],
+        select: { name: true, role: true, currentState: true, currentGoal: true },
+      }).catch(() => []),
+      input.chapterId?.trim()
+        ? prisma.chapter.findUnique({
+          where: { id: input.chapterId.trim() },
+          select: { title: true, expectation: true },
+        }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    const characterTerms = characters.map((item) => item.name.trim()).filter(Boolean);
+    const lines: string[] = [];
+    if (chapter?.title || chapter?.expectation) {
+      lines.push(`当前章：${chapter.title ?? ""}${chapter.expectation ? `｜目标：${chapter.expectation.slice(0, 120)}` : ""}`);
+    }
+    if (characters.length > 0) {
+      lines.push(
+        "已知人物：",
+        ...characters.slice(0, 6).map((item) => (
+          `- ${item.name}（${item.role}${item.currentState ? `；状态：${item.currentState}` : ""}${item.currentGoal ? `；目标：${item.currentGoal}` : ""}）`
+        )),
+      );
+    }
+
+    const factContextText = lines.filter(Boolean).join("\n").trim();
+    return {
+      ...(factContextText ? { factContextText } : {}),
+      protectedTerms: Array.from(new Set([...providedTerms, ...characterTerms])),
+    };
+  }
+
   async rewrite(input: RewriteInput): Promise<{
     content: string;
     report: StyleDetectionReport;
@@ -71,13 +123,16 @@ export class StyleRewriteService {
       && (input.issues.length === 0 || input.issues.some(selected => selected.excerpt === item.excerpt && selected.ruleName === item.ruleName)))
       .map((item, index) => ({ ...item, issueId: `style:${index + 1}` }));
     if (issues.length === 0) return { content: input.content, report };
-    const resolved = await this.resolver.resolve({
-      styleProfileId: input.styleProfileId,
-      novelId: input.novelId,
-      chapterId: input.chapterId,
-      taskStyleProfileId: input.taskStyleProfileId,
-    });
-    const previewRules = await listPreviewAntiAiRules(input.previewAntiAiRuleIds);
+    const [resolved, previewRules, factBoundary] = await Promise.all([
+      this.resolver.resolve({
+        styleProfileId: input.styleProfileId,
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        taskStyleProfileId: input.taskStyleProfileId,
+      }),
+      listPreviewAntiAiRules(input.previewAntiAiRuleIds),
+      this.resolveFactBoundary(input),
+    ]);
     const existingRuleIds = new Set(resolved.antiAiRules.map((rule) => rule.id));
     const extraPreviewRules = previewRules.filter((rule) => !existingRuleIds.has(rule.id));
 
@@ -99,8 +154,11 @@ export class StyleRewriteService {
         issuesBlock,
         scope: input.scope,
         protectedFragments,
+        ...(factBoundary.factContextText ? { factContextText: factBoundary.factContextText } : {}),
       },
       options: {
+        novelId: input.novelId,
+        chapterId: input.chapterId,
         provider: input.provider ?? "deepseek",
         model: input.model,
         temperature: Math.min(input.temperature ?? 0.35, 0.45),
@@ -113,6 +171,7 @@ export class StyleRewriteService {
       styleIssueIds: issues.map(item => item.issueId),
       protectedFragments,
       scope: input.scope,
+      protectedTerms: factBoundary.protectedTerms,
     });
     const guardBlocked = protectedResult.content === input.content;
     const verdict = guardBlocked ? null : await this.reviewInformationConservation({

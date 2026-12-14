@@ -1,6 +1,6 @@
 import type { ChapterRuntimePackage, GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import type { ContentProvenance } from "@ai-novel/shared/types/canonicalState";
-import type {DirectorChapterBudgetStage} from "@ai-novel/shared/types/director/chapterBudget";
+import type { DirectorChapterBudgetStage } from "@ai-novel/shared/types/director/chapterBudget";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
 import type { StyleRewriteBaseline, StyleRewriteGuard } from "@ai-novel/shared/types/styleEngine";
@@ -17,6 +17,12 @@ import {
   isChapterEmptyContentError,
   type ChapterEmptyContentError,
 } from "./chapterEmptyContentError";
+import type {
+  ChapterPipelineRouteId,
+  ChapterRouteProfile,
+  ChapterStageModule,
+  ChapterStageTraceEntry,
+} from "./pipeline";
 import { runChapterRepairText } from "./repair/chapterRepairRuntime";
 import { shouldAttemptAutomaticRepair } from "./repair/ChapterRepairEligibility";
 import type { ChapterRepairCircuitBreaker } from "./repair/ChapterRepairCircuitBreaker";
@@ -32,6 +38,12 @@ import {
 const DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS = 16_000;
 
 export type { ChapterRepairSelectionRecord } from "./selection/ChapterRepairCandidateSelection";
+export type {
+  ChapterPipelineRouteId,
+  ChapterRouteProfile,
+  ChapterStageModule,
+  ChapterStageTraceEntry,
+} from "./pipeline";
 
 export interface PipelineRuntimeHooks {
   onCheckCancelled?: () => Promise<void>;
@@ -60,6 +72,12 @@ export interface PipelineRuntimeInput extends ChapterRuntimeRequestInput {
   autoRepair?: boolean;
   qualityThreshold?: number;
   repairMode?: "detect_only" | "light_repair" | "heavy_repair" | "continuity_only" | "character_only" | "ending_only";
+  /** Optional declarative route profile ID (defaults to fast_draft when executionCostMode=fast, else standard). */
+  routeId?: ChapterPipelineRouteId;
+  /** Optional explicit route profile definition for custom stage sequences or before/after extension hooks. */
+  routeProfile?: ChapterRouteProfile;
+  /** Optional custom stage modules registered for this pipeline invocation. */
+  customStages?: readonly ChapterStageModule[];
 }
 
 /**
@@ -104,6 +122,10 @@ export interface PipelineRuntimeResult {
   artifactSyncResult?: ChapterArtifactSyncResult | null;
   /** 仅在章节最终未通过时填充，供 defer_and_continue 路径记录根因 */
   qualityDebtAttribution?: QualityDebtAttribution | null;
+  /** 执行本次单章生产所使用的路线 ID（供扩展路线追踪与排障） */
+  routeId?: ChapterPipelineRouteId;
+  /** 各阶段实际执行/跳过轨迹（供观测与插件扩展验证） */
+  stageTrace?: readonly ChapterStageTraceEntry[];
 }
 
 export interface FinalizedRuntimeResult {
@@ -128,9 +150,52 @@ export interface AssembledRuntimeChapter {
   contextPackage: GenerationContextPackage;
 }
 
-interface RunPipelineChapterDeps {
-  loadFinalizedChapterResult?: (novelId: string, chapterId: string) => Promise<{content: string; result: PipelineRuntimeResult} | null>;
+export interface InitialAcceptanceFingerprintInput {
+  novelId: string;
+  chapterId: string;
+  request: ChapterRuntimeRequestInput;
+  contextPackage: GenerationContextPackage;
+  content: string;
+  repairReviewBaseline?: Pick<ChapterAcceptanceAssessmentResult["assessment"],
+    "blockingIssues" | "missingObligations" | "repairDirectives">;
+  styleRewriteBaseline?: StyleRewriteBaseline;
+}
+
+export interface RunPipelineChapterDeps {
+  loadFinalizedChapterResult?: (novelId: string, chapterId: string) => Promise<{ content: string; result: PipelineRuntimeResult } | null>;
   persistFinalizedChapterResult?: (novelId: string, chapterId: string, content: string, result: PipelineRuntimeResult) => Promise<void>;
+  loadDraftCheckpoint?: (
+    novelId: string,
+    chapterId: string,
+    baselineContentHash: string,
+  ) => Promise<{ content: string; lengthControl?: ChapterRuntimePackage["lengthControl"] } | null>;
+  saveDraftCheckpoint?: (
+    novelId: string,
+    chapterId: string,
+    baselineContentHash: string,
+    payload: { content: string; lengthControl?: ChapterRuntimePackage["lengthControl"] },
+  ) => Promise<void>;
+  loadInitialAcceptanceCheckpoint?: (
+    novelId: string,
+    chapterId: string,
+    content: string,
+    contextFingerprint?: string,
+  ) => Promise<FinalizedRuntimeResult | null>;
+  saveInitialAcceptanceCheckpoint?: (
+    novelId: string,
+    chapterId: string,
+    content: string,
+    evaluation: FinalizedRuntimeResult,
+    contextFingerprint?: string,
+  ) => Promise<void>;
+  /**
+   * Acceptance cache identity for the initial checkpoint. Supplying it keeps
+   * cached verdicts tied to the exact acceptance call, including the prompt
+   * revision and the router-resolved model.
+   */
+  buildInitialAcceptanceFingerprint?: (
+    input: InitialAcceptanceFingerprintInput,
+  ) => Promise<string | null>;
   validateRequest: (input: ChapterRuntimeRequestInput) => ChapterRuntimeRequestInput;
   ensureNovelCharacters: (novelId: string, actionName: string, minCount?: number) => Promise<void>;
   assemble: (novelId: string, chapterId: string, request: ChapterRuntimeRequestInput) => Promise<AssembledRuntimeChapter>;
@@ -139,6 +204,7 @@ interface RunPipelineChapterDeps {
     chapterId: string;
     request: ChapterRuntimeRequestInput;
     assembled: AssembledRuntimeChapter;
+    expectedContentHash?: string | null;
   }) => Promise<{
     content: string;
     lengthControl?: ChapterRuntimePackage["lengthControl"];
@@ -149,7 +215,13 @@ interface RunPipelineChapterDeps {
     chapterId: string,
     content: string,
     generationState: "drafted" | "repaired",
-    options?: { scheduleBackgroundSync?: boolean; artifactSyncMode?: PipelineRuntimeInput["artifactSyncMode"]; syncArtifacts?: boolean },
+    options?: {
+      scheduleBackgroundSync?: boolean;
+      artifactSyncMode?: PipelineRuntimeInput["artifactSyncMode"];
+      syncArtifacts?: boolean;
+      expectedContentHash?: string | null;
+      expectedUpdatedAt?: Date | string | null;
+    },
   ) => Promise<void>;
   syncFinalChapterArtifacts: (
     novelId: string,
@@ -235,7 +307,7 @@ export async function runPipelineChapterWithRuntime(
   } = options;
   const effectiveMaxRetries = Math.max(0, Math.min(maxRetries, 1));
   const repairAttemptsAllowed = autoRepair && repairMode !== "detect_only" ? effectiveMaxRetries : 0;
-  if (artifactSyncPolicy === "director_v2") {
+  if (options.artifactSyncPolicy === "director_v2") {
     await hooks.onCheckCancelled?.();
     const saved = await deps.loadFinalizedChapterResult?.(novelId, chapterId);
     if (saved) return resumeFinalizedPipelineChapter(deps, novelId, chapterId, saved, options, hooks);
@@ -556,20 +628,25 @@ export async function resumeFinalizedPipelineChapter(
   deps: Pick<RunPipelineChapterDeps, "syncFinalChapterArtifacts" | "markChapterGenerationState">,
   novelId: string,
   chapterId: string,
-  saved: {content: string; result: PipelineRuntimeResult},
+  saved: { content: string; result: PipelineRuntimeResult },
   options: PipelineRuntimeInput,
   hooks: PipelineRuntimeHooks,
 ): Promise<PipelineRuntimeResult> {
   await hooks.onCheckCancelled?.();
   await hooks.onCheckBudget?.(DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS, "artifact_sync");
   const artifactSyncResult = await syncFinalRetainedChapterArtifacts(
-    deps, novelId, chapterId, saved.content, options.artifactSyncMode ?? "adaptive",
-    saved.result.pass ? "confirmed" : "debt", options.artifactSyncPolicy,
+    deps,
+    novelId,
+    chapterId,
+    saved.content,
+    options.artifactSyncMode ?? "adaptive",
+    saved.result.pass ? "confirmed" : "debt",
+    options.artifactSyncPolicy,
   );
   assertArtifactSyncCanContinue(artifactSyncResult, options.artifactSyncPolicy);
   await hooks.onCheckCancelled?.();
   await deps.markChapterGenerationState(chapterId, saved.result.pass ? "approved" : "reviewed");
-  return {...saved.result, artifactSyncResult};
+  return { ...saved.result, artifactSyncResult };
 }
 
 async function generateNonEmptyDraftFromWriter(input: {
@@ -649,7 +726,7 @@ async function syncFinalRetainedChapterArtifacts(
   return deps.syncFinalChapterArtifacts(novelId, chapterId, content, {
     artifactSyncMode,
     contentProvenance,
-    ...(artifactSyncPolicy ? {artifactSyncPolicy} : {}),
+    ...(artifactSyncPolicy ? { artifactSyncPolicy } : {}),
   });
 }
 

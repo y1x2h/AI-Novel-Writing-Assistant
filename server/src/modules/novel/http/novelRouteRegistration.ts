@@ -38,13 +38,16 @@ import {
   chapterExecutionContractSchema,
   chapterDiagnosticHandledSchema,
   chapterParamsSchema,
+  chapterProvenanceSchema,
   chapterSchema,
   characterParamsSchema,
   characterSchema,
   characterTimelineSyncSchema,
   draftOptimizeSchema,
   hookGenerateSchema,
+  humanStyleFeedbackSchema,
   idParamsSchema,
+  removeHumanStyleFeedbackSchema,
   llmGenerateSchema,
   outlineGenerateSchema,
   pipelineJobParamsSchema,
@@ -111,12 +114,14 @@ export function registerNovelHttpRoutes(router: Router, services: NovelHttpServi
     chapterParamsSchema,
     chapterSchema,
     updateChapterSchema,
+    chapterProvenanceSchema,
     chapterExecutionContractSchema,
   });
 
   registerNovelChapterEditorRoutes({
     router,
     novelService,
+    idParamsSchema,
     chapterParamsSchema,
     chapterDiagnosticHandledSchema,
     reviewSchema,
@@ -124,6 +129,8 @@ export function registerNovelHttpRoutes(router: Router, services: NovelHttpServi
     aiRevisionPreviewSchema,
     sceneDirectedPreviewSchema,
     cursorContinuationPreviewSchema,
+    humanStyleFeedbackSchema,
+    removeHumanStyleFeedbackSchema,
     forwardBusinessError,
   });
 

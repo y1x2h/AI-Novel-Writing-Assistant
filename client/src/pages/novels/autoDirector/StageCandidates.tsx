@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import NovelAutoDirectorCandidateBatches from "../components/NovelAutoDirectorCandidateBatches";
 import NovelAutoDirectorProgressPanel from "../components/NovelAutoDirectorProgressPanel";
 import SpecClarificationPanel from "./SpecClarificationPanel";
@@ -23,6 +24,7 @@ export default function StageCandidates({
   isApplying,
   onRegenerateSettings,
 }: StageCandidatesProps) {
+  const { t } = useUiTranslation("novelSetup");
   const directorTask = controller.directorTask;
   // 方向候选阶段项目尚未建立，只有项目已存在时才能对规划材料做合规预检。
   const planningNovelId = directorTask?.resumeTarget?.novelId?.trim() ?? "";
@@ -53,7 +55,7 @@ export default function StageCandidates({
           fallbackError={controller.executionError}
           onConfirmAndContinue={() => controller.continueMutation.mutate()}
           isConfirmingAndContinuing={controller.continueMutation.isPending}
-          quickRetryLabel="快速重试"
+          quickRetryLabel={uiI18n.t("presentation.quickRetry", {ns: "novelSetup"})}
         />
         {planningNovelId ? <PlanningComplianceSection novelId={planningNovelId} /> : null}
       </section>
@@ -64,11 +66,9 @@ export default function StageCandidates({
     <section className="space-y-5">
       <div className="flex flex-col gap-4 pb-1 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h2 className="text-2xl font-semibold leading-9">方向候选</h2>
+          <h2 className="text-2xl font-semibold leading-9">{uiI18n.t("directionCandidates", {ns: "novelSetup"})}</h2>
           <div className="mt-1 max-w-3xl break-words text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">
-            {openingMode
-              ? "比较方向后，可以让 AI 自动准备开书，也可以逐阶段讨论并确认角色、卷纲和章节。"
-              : "可以逐套比较故事。选定方向后，AI 会继续准备角色、世界和卷章。"}
+            {t(openingMode ? "presentation.compareWithReview" : "presentation.compareDirections")}
           </div>
         </div>
         <Button
@@ -77,9 +77,7 @@ export default function StageCandidates({
           size="sm"
           className="shrink-0 text-muted-foreground hover:text-foreground"
           onClick={onRegenerateSettings}
-        >
-          回改设定
-        </Button>
+        >{uiI18n.t("reviseSettings", {ns: "novelSetup"})}</Button>
       </div>
       <NovelAutoDirectorCandidateBatches
         batches={controller.batches}

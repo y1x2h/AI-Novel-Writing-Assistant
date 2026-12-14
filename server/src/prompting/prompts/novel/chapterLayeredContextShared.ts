@@ -5,6 +5,7 @@ import type {
   MacroConstraintContext,
 } from "@ai-novel/shared/types/chapterRuntime";
 import { resolveLengthBudgetContract } from "@ai-novel/shared/types/chapterLengthControl";
+import { formatSliceScopeLabel } from "../../../services/novel/storyWorldSlice/storyWorldSlicePersistence";
 import { buildPlannerStyleContractSummaryText } from "../../../services/styleEngine/styleContractText";
 
 export function compactText(value: string | null | undefined, fallback = ""): string {
@@ -207,11 +208,12 @@ export function summarizeOpenConflicts(contextPackage: GenerationContextPackage)
 export function summarizeWorldRules(contextPackage: GenerationContextPackage): string[] {
   const worldSlice = contextPackage.storyWorldSlice;
   if (worldSlice) {
+    const scopeBoundaryLabel = formatSliceScopeLabel(worldSlice.metadata?.sliceScope, "boundary");
     return takeUnique([
       worldSlice.coreWorldFrame,
       ...worldSlice.appliedRules.slice(0, 3).map((rule) => `${rule.name}: ${rule.summary}`),
       ...worldSlice.forbiddenCombinations.slice(0, 2),
-      worldSlice.storyScopeBoundary,
+      worldSlice.storyScopeBoundary ? `${scopeBoundaryLabel}：${worldSlice.storyScopeBoundary}` : "",
     ], 6);
   }
 
@@ -363,6 +365,7 @@ export function buildParticipantText(writeContext: ChapterWriteContext): string 
         character.presenceImpression ? `登场印象：${compactText(character.presenceImpression)}` : "",
       ], 3).join(" | ");
       const parts = takeUnique([
+        character.aliases?.length ? `本章使用姓名「${character.name}」，其他记录中的姓名「${character.aliases.join("、")}」仅供核对身份，叙述按本章姓名书写，角色称呼遵循已确认剧情。` : "",
         character.role,
         visibleProfile,
         guide?.volumeRoleLabel ? `卷内定位：${guide.volumeRoleLabel}` : "",

@@ -22,6 +22,7 @@ import { StyleFeatureVerificationService } from "./verification";
 type PresetKey = "imitate" | "balanced" | "transfer";
 
 interface CreateStyleExtractionTaskInput {
+  taskId?: string;
   name: string;
   sourceText: string;
   sourceType?: StyleExtractionTaskSourceType;
@@ -193,6 +194,7 @@ export class StyleExtractionTaskService {
     });
     const createdTask = await prisma.styleExtractionTask.create({
       data: {
+        id: input.taskId,
         name: input.name.trim(),
         category: input.category?.trim() || null,
         sourceText: input.sourceText,
@@ -221,7 +223,7 @@ export class StyleExtractionTaskService {
           where: { id: createdTask.id },
           data: { sourceRefId: createdTask.id },
         });
-    const runtimeSettings = await getStyleEngineRuntimeSettings();
+    const runtimeSettings = await getStyleEngineRuntimeSettings().catch(() => null);
     this.logTaskEvent("task_created", {
       taskId: task.id,
       sourceType: task.sourceType,
@@ -234,7 +236,7 @@ export class StyleExtractionTaskService {
       sourceInputChars: task.sourceInputCharCount,
       sourceScopeLabel: task.sourceScopeLabel,
       presetKey: task.presetKey,
-      timeoutMs: runtimeSettings.styleExtractionTimeoutMs,
+      timeoutMs: runtimeSettings?.styleExtractionTimeoutMs,
     });
     this.enqueueTask(task.id);
     return task;
@@ -412,7 +414,11 @@ export class StyleExtractionTaskService {
           continue;
         }
         this.queueSet.delete(taskId);
-        await this.executeTask(taskId);
+        try {
+          await this.executeTask(taskId);
+        } catch (error) {
+          this.logTaskEvent("task_worker_failed", { taskId, errorType: error instanceof Error ? error.name : "UnknownError" }, "warn");
+        }
       }
     } finally {
       this.processing = false;

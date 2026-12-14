@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type { CharacterMindSnapshot, CharacterMindSnapshotSource } from "@ai-novel/shared/types/characterMind";
 import { prisma } from "../../../db/prisma";
 import { ChapterArtifactContentVersionError } from "../runtime/artifactSync/contracts";
@@ -7,6 +8,10 @@ import {
   characterMindSnapshotPrompt,
 } from "../../../prompting/prompts/novel/characterMind.prompts";
 import type { CharacterMindDelta, CharacterMindSnapshotItem } from "../../../prompting/prompts/novel/characterMind.promptSchemas";
+import {
+  filterVerifiedMindEvidence,
+  mergeVerifiedVoiceEvidence,
+} from "../characterDialogue/voiceContext";
 import type {Prisma} from "@prisma/client";
 
 type MindGenerationOptions = {
@@ -20,6 +25,7 @@ type MindGenerationOptions = {
 type CharacterRow = {
   id: string;
   name: string;
+  aliasesJson?: string;
   role: string;
   storyFunction: string | null;
   personality: string | null;
@@ -60,7 +66,7 @@ function serialize(row: {
   novelId: string;
   characterId: string;
   sourceChapterId: string | null;
-  sourceChapter?: { order: number; title: string } | null;
+  sourceChapter?: { order: number; title: string; content?: string | null; humanEditedAt?: Date | null } | null;
   sourceType: string;
   currentInterpretation: string;
   privateIntent: string | null;
@@ -92,7 +98,16 @@ function serialize(row: {
     decisionTrigger: row.decisionTrigger,
     beliefs: parseStringArray(row.beliefsJson),
     misbeliefs: parseStringArray(row.misbeliefsJson),
-    evidence: parseStringArray(row.evidenceJson),
+    evidence: filterVerifiedMindEvidence(
+      parseStringArray(row.evidenceJson),
+      row.sourceChapter !== undefined
+        ? {
+            sourceChapterContent: row.sourceChapter?.content ?? null,
+            sourceChapterHumanEditedAt: row.sourceChapter?.humanEditedAt ?? null,
+            snapshotUpdatedAt: row.updatedAt,
+          }
+        : undefined,
+    ),
     confidence: row.confidence,
     isCurrent: row.isCurrent,
     createdAt: row.createdAt.toISOString(),
@@ -110,7 +125,7 @@ export class CharacterMindService {
     const row = await prisma.characterMindSnapshot.findFirst({
       where: { novelId, characterId, isCurrent: true },
       orderBy: { updatedAt: "desc" },
-      include: { sourceChapter: { select: { order: true, title: true } } },
+      include: { sourceChapter: { select: { order: true, title: true, content: true, humanEditedAt: true } } },
     });
     return row ? serialize(row) : null;
   }
@@ -146,9 +161,9 @@ export class CharacterMindService {
     }
     const characters = await prisma.character.findMany({
       where: { novelId: input.novelId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, aliasesJson: true },
     });
-    const byName = new Map(characters.map((character) => [compact(character.name).replace(/\s+/g, "").toLowerCase(), character]));
+    const byName = createCharacterNameIndex(characters);
     const normalized = input.deltas.flatMap((delta) => {
       const character = byName.get(compact(delta.characterName).replace(/\s+/g, "").toLowerCase());
       return character ? [{ characterId: character.id, snapshot: delta }] : [];
@@ -195,7 +210,7 @@ export class CharacterMindService {
         entrypoint: sourceType,
       },
     });
-    const byName = new Map(context.characters.map((character) => [compact(character.name).replace(/\s+/g, "").toLowerCase(), character]));
+    const byName = createCharacterNameIndex(context.characters);
     const accepted = result.output.snapshots.flatMap((snapshot) => {
       const character = byName.get(compact(snapshot.characterName).replace(/\s+/g, "").toLowerCase());
       return character ? [{ characterId: character.id, snapshot }] : [];
@@ -278,7 +293,13 @@ export class CharacterMindService {
             decisionTrigger: toOptional(item.snapshot.decisionTrigger),
             beliefsJson: JSON.stringify(item.snapshot.beliefs ?? []),
             misbeliefsJson: JSON.stringify(item.snapshot.misbeliefs ?? []),
-            evidenceJson: JSON.stringify(item.snapshot.evidence),
+            evidenceJson: JSON.stringify(
+              mergeVerifiedVoiceEvidence(
+                item.snapshot.evidence,
+                "spokenQuotes" in item.snapshot ? item.snapshot.spokenQuotes : undefined,
+                item.expectedChapterContent,
+              ),
+            ),
             confidence: item.snapshot.confidence,
             isCurrent: true,
           },
@@ -300,7 +321,7 @@ export class CharacterMindService {
         characters: {
           where: { id: { in: characterIds } },
           select: {
-            id: true, name: true, role: true, storyFunction: true, personality: true, background: true, development: true,
+            id: true, name: true, aliasesJson: true, role: true, storyFunction: true, personality: true, background: true, development: true,
             currentState: true, currentGoal: true, identityLabel: true, factionLabel: true, stanceLabel: true, availability: true,
             outerGoal: true, innerNeed: true, fear: true, wound: true, misbelief: true, secret: true, moralLine: true,
           },

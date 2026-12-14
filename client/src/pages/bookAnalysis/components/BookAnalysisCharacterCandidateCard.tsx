@@ -1,10 +1,20 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type {
   BookAnalysisCharacter,
   BookAnalysisCharacterDimension,
   BookAnalysisCharacterGenerationDepth,
 } from "@ai-novel/shared/types/bookAnalysisCharacter";
+import { Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+
+function formatImportanceLabel(importance?: string | null): string {
+  const normalized = importance?.trim().toLowerCase();
+  if (normalized === "high") return uiI18n.t("characterImportanceHigh", { ns: "bookAnalysis" });
+  if (normalized === "medium") return uiI18n.t("characterImportanceMedium", { ns: "bookAnalysis" });
+  if (normalized === "low") return uiI18n.t("characterImportanceLow", { ns: "bookAnalysis" });
+  return importance?.trim() ?? "";
+}
 
 interface BookAnalysisCharacterCandidateCardProps {
   character: BookAnalysisCharacter;
@@ -23,6 +33,7 @@ interface BookAnalysisCharacterCandidateCardProps {
 }
 
 export default function BookAnalysisCharacterCandidateCard(props: BookAnalysisCharacterCandidateCardProps) {
+  useUiTranslation("bookAnalysis");
   const {
     character,
     disabled,
@@ -42,27 +53,40 @@ export default function BookAnalysisCharacterCandidateCard(props: BookAnalysisCh
           <div className="flex flex-wrap items-center gap-2">
             <div className="font-medium">{character.name}</div>
             <Badge variant={failed ? "destructive" : "secondary"} className="border-0 font-normal">
-              {generating ? "生成中" : failed ? "生成失败" : "候选"}
+              {generating ? uiI18n.t("statusGenerating", {ns: "bookAnalysis"}) : failed ? uiI18n.t("statusGenerationFailed", {ns: "bookAnalysis"}) : uiI18n.t("statusCandidate", {ns: "bookAnalysis"})}
             </Badge>
-            {character.importance ? <span className="text-xs text-muted-foreground">{character.importance}</span> : null}
+            {character.importance ? (
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
+                  character.importance.toLowerCase() === "high"
+                    ? "bg-primary/10 text-primary"
+                    : "bg-muted/70 text-muted-foreground"
+                }`}
+              >
+                {formatImportanceLabel(character.importance)}
+              </span>
+            ) : null}
           </div>
           <div className="text-muted-foreground">{character.role}</div>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <Button
             size="sm"
             onClick={() => void onGenerate(character.id, { generationDepth, selectedDimensions })}
             disabled={disabled || generating || selectedDimensions.length === 0}
           >
-            {generating ? "生成中..." : failed ? "重试生成" : "生成档案"}
+            {generating ? uiI18n.t("generatingEllipsis", {ns: "bookAnalysis"}) : failed ? uiI18n.t("retryGeneration", {ns: "bookAnalysis"}) : uiI18n.t("generateProfile", {ns: "bookAnalysis"})}
           </Button>
           <Button
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="h-8 w-8 p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            aria-label={uiI18n.t("delete", { ns: "bookAnalysis" })}
+            title={uiI18n.t("delete", { ns: "bookAnalysis" })}
             onClick={() => void onDelete(character.id)}
             disabled={disabled || generating}
           >
-            删除
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </div>
       </div>

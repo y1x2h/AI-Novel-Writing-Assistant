@@ -49,29 +49,19 @@ export class ChapterQualityGateService {
     this.service = deps.acceptanceAssessmentService ?? new ChapterAcceptanceAssessmentService();
   }
 
+  /**
+   * Identity of the exact acceptance call that would run for this input: prompt
+   * revision, rendered messages, and the router-resolved model included.
+   * Returns null when the identity cannot be verified, which must never
+   * authorize reusing an older cached verdict.
+   */
+  async buildAcceptanceFingerprint(input: RunChapterQualityGatesInput): Promise<string | null> {
+    return this.resolveIdentity(this.buildAssessmentInput(input, await this.loadCrossChapterStructure(input)));
+  }
+
   async runAcceptanceGate(input: RunChapterQualityGatesInput): Promise<ChapterAcceptanceAssessmentResult> {
     const startedAt = Date.now();
-    const crossChapterStructure = await loadCrossChapterStructureEvidence({
-      novelId: input.novelId,
-      chapterId: input.chapterId,
-      chapterOrder: input.contextPackage.chapter.order,
-      currentSceneCards: input.contextPackage.chapter.sceneCards,
-      currentTargetWordCount: input.contextPackage.chapter.targetWordCount ?? null,
-    });
-    const assessmentInput: ChapterAcceptanceAssessmentInput = {
-      novelId: input.novelId, chapterId: input.chapterId,
-      novelTitle: input.contextPackage.bookContract?.title ?? input.contextPackage.chapter.title,
-      chapterTitle: input.contextPackage.chapter.title, chapterOrder: input.contextPackage.chapter.order,
-      targetWordCount: input.contextPackage.chapterWriteContext?.chapterMission.targetWordCount
-        ?? input.contextPackage.chapterReviewContext?.chapterMission.targetWordCount
-        ?? input.contextPackage.chapter.targetWordCount ?? null,
-      repairReviewBaseline: input.repairReviewBaseline,
-      styleRewriteBaseline: input.styleRewriteBaseline,
-      content: input.content, contextPackage: input.contextPackage,
-      crossChapterStructure,
-      provider: input.request.provider, model: input.request.model, temperature: input.request.temperature,
-      persist: input.persistAssessment !== false,
-    };
+    const assessmentInput = this.buildAssessmentInput(input, await this.loadCrossChapterStructure(input));
     const contentHash = hashContent(input.content);
     try {
       const requestKey = await this.resolveIdentity(assessmentInput);
@@ -121,6 +111,36 @@ export class ChapterQualityGateService {
       persist: true,
     };
     return this.service.persistAssessmentResult(assessmentInput, result);
+  }
+
+  private async loadCrossChapterStructure(input: RunChapterQualityGatesInput) {
+    return loadCrossChapterStructureEvidence({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      chapterOrder: input.contextPackage.chapter.order,
+      currentSceneCards: input.contextPackage.chapter.sceneCards,
+      currentTargetWordCount: input.contextPackage.chapter.targetWordCount ?? null,
+    });
+  }
+
+  private buildAssessmentInput(
+    input: RunChapterQualityGatesInput,
+    crossChapterStructure?: ChapterAcceptanceAssessmentInput["crossChapterStructure"],
+  ): ChapterAcceptanceAssessmentInput {
+    return {
+      novelId: input.novelId, chapterId: input.chapterId,
+      novelTitle: input.contextPackage.bookContract?.title ?? input.contextPackage.chapter.title,
+      chapterTitle: input.contextPackage.chapter.title, chapterOrder: input.contextPackage.chapter.order,
+      targetWordCount: input.contextPackage.chapterWriteContext?.chapterMission.targetWordCount
+        ?? input.contextPackage.chapterReviewContext?.chapterMission.targetWordCount
+        ?? input.contextPackage.chapter.targetWordCount ?? null,
+      repairReviewBaseline: input.repairReviewBaseline,
+      styleRewriteBaseline: input.styleRewriteBaseline,
+      content: input.content, contextPackage: input.contextPackage,
+      crossChapterStructure,
+      provider: input.request.provider, model: input.request.model, temperature: input.request.temperature,
+      persist: input.persistAssessment !== false,
+    };
   }
 
   private async resolveIdentity(input: ChapterAcceptanceAssessmentInput): Promise<string | null> {

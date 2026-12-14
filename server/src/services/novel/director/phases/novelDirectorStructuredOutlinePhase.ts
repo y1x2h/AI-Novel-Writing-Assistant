@@ -9,6 +9,7 @@ import {
 } from "@ai-novel/shared/types/novelDirector";
 import type { VolumeGenerationPhaseEvent } from "../../volume/volumeModels";
 import { getChapterTitleDiversityIssue } from "../../volume/chapterTitleDiversity";
+import { resolveNovelWritingLanguage } from "../../../../prompting/execution/writingLanguage";
 import { buildNovelEditResumeTarget } from "../../workflow/novelWorkflow.shared";
 import { logMemoryUsage } from "../../../../runtime/memoryTelemetry";
 import {
@@ -310,6 +311,7 @@ export async function runDirectorStructuredOutlinePhase(input: {
         callbacks,
         run: async ({ updateStatus, signal }) => dependencies.volumeService.generateVolumes(novelId, {
           temperature: request.temperature,
+          writingLanguage: request.writingLanguage,
           scope: "chapter_list",
           guidance: fastStartGuidance,
           targetVolumeId: targetVolume.id,
@@ -333,8 +335,16 @@ export async function runDirectorStructuredOutlinePhase(input: {
         }),
       });
       const preparedVolume = workspace.volumes.find((item) => item.id === targetVolume.id);
+      const writingLanguage = await resolveNovelWritingLanguage({
+        novelId,
+        taskId,
+        writingLanguage: request.writingLanguage,
+      });
       const titleDiversityIssue = preparedVolume
-        ? getChapterTitleDiversityIssue(preparedVolume.chapters.map((chapter) => chapter.title))
+        ? getChapterTitleDiversityIssue(
+          preparedVolume.chapters.map((chapter) => chapter.title),
+          writingLanguage,
+        )
         : null;
       if (titleDiversityIssue) {
         throw new Error(titleDiversityIssue);

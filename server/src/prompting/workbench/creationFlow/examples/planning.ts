@@ -157,7 +157,7 @@ export const planningExamples: Record<string, unknown> = {
   },
   "planner.book.plan@v1": { scopeLabel: "〈范围标签〉" },
   "planner.arc.plan@v1": { scopeLabel: "〈范围标签〉" },
-  "planner.chapter.plan@v3": { scopeLabel: "〈范围标签〉" },
+  "planner.chapter.plan@v4": { scopeLabel: "〈范围标签〉" },
   "planner.replan.window_decision@v3": {
     triggerType: "〈触发类型〉",
     reason: "〈原因〉",
@@ -180,6 +180,8 @@ export const planningExamples: Record<string, unknown> = {
     protectedContentJson: "〈受保护内容〉",
   },
   "character.conversation.turn@v2": { interactionPolicy: "novel_influence" },
+  "character.conversation.reply@v1": { characterName: "〈角色名〉" },
+  "character.conversation.influence@v1": { characterName: "〈角色名〉" },
   "title.generation@v2": {
     context: {
       mode: "novel",
@@ -327,6 +329,14 @@ export const planningExamples: Record<string, unknown> = {
   "world.layer.localize@v1": { layerKey: "conflict", layerFields: ["〈分层字段〉"], sourcePayloadJson: "〈来源材料〉" },
   "world.import.extract@v1": { content: "〈内容〉" },
   "world.visualization.generate@v1": { worldPromptSource: "〈世界设定来源〉" },
+  "world.map.layout@v1": {
+    worldName: "〈世界名〉",
+    worldSummary: "〈世界概况〉",
+    locations: [{ id: "loc-1", name: "〈地点名〉", terrain: "〈地形〉", controllingForces: [] }],
+    existingConnections: [],
+    forces: [],
+    hasExistingForceRelations: false,
+  },
   "world.structure.backfill@v1": { promptSource: "〈提示词来源〉" },
   "world.structure.generate@v1": { section: "profile", promptSource: "〈提示词来源〉", currentStructure: {}, currentBindingSupport: {} },
   "world.axioms.suggest@v1": {

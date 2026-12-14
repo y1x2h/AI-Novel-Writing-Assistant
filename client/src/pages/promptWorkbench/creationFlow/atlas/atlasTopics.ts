@@ -30,6 +30,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.director.candidates", "展开候选方案"],
           ["novel.director.candidate_titles", "为候选取书名"],
           ["novel.director.candidate_dialogue", "讨论候选方案"],
+          ["novel.director.book_opening_agent", "通过对话整理开书方案"],
           ["novel.director.candidate_patch", "修改候选方案", ["discuss"]],
           ["director.spec.clarify", "确认方向前先澄清关键设定", ["choose"]],
           ["title.generation", "独立拟定书名", ["titles", "retitle"]],
@@ -61,6 +62,8 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.creative_carryover.contract", "整理承接的创作约束", ["contract"]],
           ["novel.director.blueprint", "编制导演蓝图", ["story"]],
           ["novel.bible.generate", "编写全书设定集"],
+          ["novel.director.book_edit_research", "查阅本书资料"],
+          ["novel.director.book_edit_agent", "提出整书修改方案"],
         ] },
       { id: "world-build", title: "建立世界骨架", description: "从本书主题或世界草案出发，安排规则、结构和不同层次的设定。", steps: ["world", "reuse-world"],
         prompts: [
@@ -89,6 +92,7 @@ export const atlasScopes: AtlasScope[] = [
           ["world.deepening.integrate_answers", "整合世界补充回答", ["world"]],
           ["world.consistency.check", "检查世界设定一致性", ["world"]],
           ["world.visualization.generate", "将世界设定可视化"],
+          ["world.map.layout", "补齐世界地图方位与路线"],
         ] },
       { id: "cast-build", title: "组建人物阵容", description: "按本书需要生成整套阵容或分步生成人物与关系。", steps: ["cast"],
         prompts: [
@@ -127,6 +131,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.director.volume_dialogue", "讨论当前卷纲"],
           ["novel.volume.beat_sheet", "安排卷内节奏"],
           ["novel.volume.chapter_list", "拆分章节列表"],
+          ["novel.volume.chapter_title_polish", "润色章节标题"],
           ["novel.volume.chapter_title_repair", "调整相似章名"],
           ["novel.volume.rebalance.adjacent", "调平相邻两卷", ["critique"]],
         ] },
@@ -183,6 +188,8 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.character.influence.options", "探索人物影响选项"],
           ["novel.character.dialogue.turn", "推演本书人物对话"],
           ["character.conversation.turn", "与角色开展对话"],
+          ["character.conversation.reply", "扮演本书角色回应"],
+          ["character.conversation.influence", "评估角色对话后文影响"],
         ] },
       { id: "style-profile", title: "准备本书的写法", description: "从正文、拆书结果或创作简报提取写法，整理出生成时可用的风格约束。", steps: [],
         prompts: [
@@ -264,6 +271,7 @@ export const atlasScopes: AtlasScope[] = [
       { id: "reference-books", title: "拆解参考作品", description: "对参考作品分章、做来源笔记，再生成和打磨拆书报告。", steps: [],
         prompts: [
           ["bookAnalysis.chapter.split", "划分参考书章节"],
+          ["bookAnalysis.chapter.micro", "精拆参考书关键章节"],
           ["bookAnalysis.source.note", "整理来源笔记"],
           ["bookAnalysis.section.generate", "撰写拆书报告分节"],
           ["bookAnalysis.section.optimize", "优化拆书报告分节"],

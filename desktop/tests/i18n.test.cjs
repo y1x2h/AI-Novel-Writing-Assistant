@@ -1,0 +1,210 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const vm = require("node:vm");
+const { createDesktopLocalePreference } = require("../dist/runtime/locale");
+
+function temporaryDirectory(t) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "novel-i18n-test-"));
+  t.after(() => {
+    assert.equal(path.dirname(directory), os.tmpdir());
+    assert.ok(path.basename(directory).startsWith("novel-i18n-test-"));
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  return directory;
+}
+
+test("native locale survives restart, rejects unsupported inputs and tolerates unusable preference storage", t => {
+  const directory = temporaryDirectory(t);
+  const preference = createDesktopLocalePreference(directory);
+  assert.equal(preference.get(), "zh-CN");
+  assert.equal(preference.set("en"), true);
+  assert.equal(createDesktopLocalePreference(directory).get(), "en");
+  for (const invalid of [null, {}, "EN", "fr", "../../other"]) assert.equal(preference.set(invalid), false);
+  assert.equal(preference.get(), "en");
+  assert.equal(preference.text("importDatabase"), "Import this database");
+  assert.equal(preference.set("zh-CN"), true);
+  assert.equal(preference.text("importDatabase"), "导入此数据库");
+  const blocked = path.join(directory, "blocked");fs.writeFileSync(blocked, "existing fixture");
+  const inMemory = createDesktopLocalePreference(blocked);
+  assert.equal(inMemory.set("en"), false);
+  assert.equal(inMemory.get(), "en");
+  assert.equal(fs.readFileSync(blocked, "utf8"), "existing fixture");
+  fs.writeFileSync(path.join(directory, "ui-locale.json"), "{broken");
+  assert.equal(createDesktopLocalePreference(directory).get(), "zh-CN");
+});
+
+test("text size survives restart without freezing the system language or losing a saved language", t => {
+  const directory = temporaryDirectory(t);
+  const initial = createDesktopLocalePreference(directory);
+  assert.equal(initial.getFontSize(), "standard");
+  assert.equal(initial.setFontSize("extraLarge"), true);
+  const reopened = createDesktopLocalePreference(directory);
+  assert.equal(reopened.applySystemLocalesIfUnset(["en-US"]), "en");
+  assert.equal(reopened.getFontSize(), "extraLarge");
+  assert.equal(reopened.set("zh-CN"), true);
+  assert.equal(createDesktopLocalePreference(directory).getFontSize(), "extraLarge");
+  assert.equal(reopened.setFontSize("small"), true);
+  assert.equal(reopened.setFontSize("huge"), false);
+  const saved = createDesktopLocalePreference(directory);
+  assert.equal(saved.getFontSize(), "small");
+  assert.equal(saved.applySystemLocalesIfUnset(["en-US"]), "zh-CN");
+});
+
+test("native dictionaries have matching interpolation names", () => {
+  const chinese = require("../dist/runtime/locale/zh-CN").default;
+  const english = require("../dist/runtime/locale/en").default;
+  assert.deepEqual(Object.keys(english).sort(), Object.keys(chinese).sort());
+  const params = value => [...value.matchAll(/{{(\w+)}}/g)].map(match => match[1]).sort();
+  for (const key of Object.keys(chinese)) assert.deepEqual(params(english[key]), params(chinese[key]), key);
+});
+
+test("preload reads current display preferences and exposes their setters", async () => {
+  const exposed = {}, calls = [];
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../dist/preload.js"), "utf8"), {
+    exports: {}, process: { env: { AI_NOVEL_DESKTOP_RUNTIME: JSON.stringify({ mode: "desktop", uiLocale: "zh-CN", appVersion: "0.8.7" }) } },
+    require(name) {
+      assert.equal(name, "electron");
+      return {
+        contextBridge: { exposeInMainWorld: (key, value) => exposed[key] = value },
+        ipcRenderer: { sendSync: channel => ({"desktop:get-ui-locale": "en", "desktop:get-ui-font-size": "large"})[channel], invoke: async (...args) => { calls.push(args);return true; } },
+      };
+    },
+  });
+  assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiLocale, "en");
+  assert.equal(exposed.__AI_NOVEL_RUNTIME__.appVersion, "0.8.7");
+  assert.equal(await exposed.__AI_NOVEL_DESKTOP__.setUiLocale("zh-CN"), true);
+  assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiFontSize, "large");
+  assert.equal(await exposed.__AI_NOVEL_DESKTOP__.setUiFontSize("small"), true);
+  assert.deepEqual(calls, [["desktop:set-ui-locale", "zh-CN"], ["desktop:set-ui-font-size", "small"]]);
+});
+
+function loadMain(directory, systemLocaleOptions = {}) {
+  const handles = new Map(), listeners = new Map(), messages = [], pickers = [], saves = [], windows = [];
+  let bootstrap, failure;let updateSchedules = 0;let pickerCancelled = true;
+  const processFixture = {env:{},argv:["desktop.exe"],platform:process.platform,arch:process.arch};
+  const databasePath = path.join(directory, "中文桌面.db"), sourcePath = path.join(directory, "中文来源.db"), backupDirectory = path.join(directory, "中文备份");
+  const electron = {
+    app: {
+      isPackaged:true,
+      getPath:()=>directory,
+      setPath(){},
+      setAppUserModelId(){},
+      requestSingleInstanceLock:()=>true,
+      on(){},
+      whenReady:()=>({then(callback){bootstrap=callback;return {catch(callback){failure=callback;}};}}),
+      getVersion:()=>"0.8.7",
+      ...(systemLocaleOptions.preferredLanguages ? { getPreferredSystemLanguages: () => systemLocaleOptions.preferredLanguages } : {}),
+      ...(systemLocaleOptions.locale ? { getLocale: () => systemLocaleOptions.locale } : {}),
+      exit(){},
+      quit(){},
+      relaunch(){throw Error("Unexpected relaunch");},
+    },
+    ipcMain: {handle:(name,handler)=>handles.set(name,handler),on:(name,handler)=>listeners.set(name,handler)},
+    dialog: {showOpenDialog:async options=>{pickers.push(options);return {canceled:pickerCancelled,filePaths:pickerCancelled?[]:[sourcePath]};},showMessageBox:async options=>{messages.push(options);return {response:1};},showSaveDialog:async options=>{saves.push(options);return {canceled:true};}},
+    clipboard: {writeText(){}},shell:{openPath:async()=>""},
+    BrowserWindow: class {
+      constructor(options){this.options=options;this.webContents={on(){},send(){},session:{webRequest:{onBeforeSendHeaders(){}}}};windows.push(this);}
+      async loadURL(url){this.url=url;}async loadFile(file){this.file=file;}on(){}isDestroyed(){return false;}
+      show(){}focus(){}close(){}
+    },
+  };
+  const modules = {
+    "electron":electron,
+    "./runtime/locale":require("../dist/runtime/locale"),
+    "./runtime/preferences/onboardingTips":require("../dist/runtime/preferences/onboardingTips"),
+    "./runtime/preferences/windowState":require("../dist/runtime/preferences/windowState"),
+    "./runtime/state":require("../dist/runtime/state"),
+    "./runtime/paths":{resolveDesktopAppDataDir:()=>directory,resolveDesktopLogsDir:()=>directory,resolveDesktopWindowIcon:()=>"icon.ico",resolveDesktopUpdateChannel:()=>"beta",isPortableDesktopRuntime:()=>false,resolveRendererIndexHtml:()=>"index.html",resolveDesktopRuntimeConfig:()=>({mode:"desktop"})},
+    "./runtime/access":{configureDesktopAccessToken:()=>undefined},
+    "./runtime/logging":{appendDesktopLog(){},cleanupDesktopLogs(){},logDesktopError:()=>path.join(directory,"中文诊断.log")},
+    "./runtime/logBundle":{},
+    "./runtime/updater":{initializeDesktopUpdater:()=>({scheduleInitialCheck(){updateSchedules++;}})},
+    "./runtime/server":{resolveDesktopServerPort:async()=>4012,startDesktopServer:async()=>({port:4012,stop:async()=>{}})},
+    "./runtime/dataImport":{extractPendingDatabaseImportPath:()=>null,resolveSuggestedLegacyDatabasePath:()=>null,getDesktopDataImportSnapshot:()=>({currentDatabasePath:databasePath,backupDirectory}),importLegacyDatabaseFromPath(){throw Error("Unexpected database import");}},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../dist/main.js"),"utf8"),{
+    require:name=>Object.hasOwn(modules,name)?modules[name]:require(name),exports:{},__dirname:path.join(__dirname,"../dist"),process:processFixture,
+    console:{error(){}},setTimeout(){throw Error("Unexpected relaunch timer");},
+  });
+  return {handles,listeners,messages,pickers,saves,windows,sourcePath,databasePath,backupDirectory,bootstrap:()=>bootstrap(),failure:error=>failure(error),allowSelection:()=>{pickerCancelled=false;},updateSchedules:()=>updateSchedules,processFixture};
+}
+
+test("desktop startup and renderer reload pick up the latest text size", async t => {
+  const directory = temporaryDirectory(t);
+  const main = loadMain(directory);
+  await main.bootstrap();
+  assert.equal(main.handles.get("desktop:set-ui-font-size")(null, "large"), true);
+  const event = {};
+  main.listeners.get("desktop:get-ui-font-size")(event);
+  assert.equal(event.returnValue, "large");
+  const restarted = loadMain(directory);
+  await restarted.bootstrap();
+  assert.equal(JSON.parse(restarted.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiFontSize, "large");
+});
+
+test("real native startup and dialogs follow the chosen language without changing import paths, cancel behavior or updater activity", async t => {
+  const directory=temporaryDirectory(t);createDesktopLocalePreference(directory).set("en");
+  const main=loadMain(directory);
+  await main.bootstrap();
+  assert.match(decodeURIComponent(main.windows[0].url), /<html lang="en">/);
+  assert.match(decodeURIComponent(main.windows[0].url), /preparing your local writing engine/);
+  assert.equal(JSON.parse(main.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale,"en");
+  const readEvent={};main.listeners.get("desktop:get-ui-locale")(readEvent);assert.equal(readEvent.returnValue,"en");
+  assert.equal(main.handles.get("desktop:set-ui-locale")(null,"fr"),false);
+  const cancelled=await main.handles.get("desktop:import-legacy-database")(null,{});
+  assert.equal(cancelled.cancelled,true);assert.equal(cancelled.scheduled,false);
+  assert.equal(main.pickers[0].title,"Select the old web database");
+  main.allowSelection();
+  const declined=await main.handles.get("desktop:import-legacy-database")(null,{});
+  assert.equal(declined.cancelled,true);assert.equal(declined.scheduled,false);
+  const confirmation=main.messages.at(-1);
+  assert.equal(confirmation.buttons.join("|"),"Import and restart|Cancel");
+  assert.equal(confirmation.cancelId,1);
+  for(const value of [main.sourcePath,main.databasePath,main.backupDirectory])assert.ok(confirmation.detail.includes(value));
+  assert.equal(fs.existsSync(main.databasePath),false);
+  await main.handles.get("desktop:bundle-logs")();assert.equal(main.saves.at(-1).title,"Save desktop log bundle");
+  const schedules=main.updateSchedules();
+  assert.equal(main.handles.get("desktop:set-ui-locale")(null,"zh-CN"),true);
+  await main.handles.get("desktop:bundle-logs")();assert.equal(main.saves.at(-1).title,"保存桌面日志包");
+  await main.handles.get("desktop:import-legacy-database")(null,{});assert.equal(main.messages.at(-1).buttons.join("|"),"导入并重启|取消");
+  assert.equal(main.updateSchedules(),schedules);
+  await main.failure(new Error("中文原始诊断"));
+  assert.equal(main.messages.at(-1).title,"AI 小说创作工作台启动失败");
+  assert.ok(main.messages.at(-1).detail.includes("中文原始诊断"));
+  assert.equal(main.messages.at(-1).cancelId,2);
+});
+
+test("first-launch desktop startup follows OS language while keeping Chinese OS and saved preferences unaffected", async t => {
+  // 1. Fresh install on English OS starts splash & renderer runtime in English.
+  const enDir = temporaryDirectory(t);
+  const enMain = loadMain(enDir, { preferredLanguages: ["en-US"], locale: "en-US" });
+  await enMain.bootstrap();
+  assert.match(decodeURIComponent(enMain.windows[0].url), /<html lang="en">/);
+  assert.equal(JSON.parse(enMain.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale, "en");
+  const enEvent = {}; enMain.listeners.get("desktop:get-ui-locale")(enEvent);
+  assert.equal(enEvent.returnValue, "en");
+
+  // 2. Fresh install on Chinese OS (even with English secondary) stays Chinese.
+  const zhDir = temporaryDirectory(t);
+  const zhMain = loadMain(zhDir, { preferredLanguages: ["zh-Hans-CN", "en-US"], locale: "zh-CN" });
+  await zhMain.bootstrap();
+  assert.match(decodeURIComponent(zhMain.windows[0].url), /<html lang="zh-CN">/);
+  assert.equal(JSON.parse(zhMain.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale, "zh-CN");
+
+  // 3. Existing user with saved zh-CN preference on an English OS stays in Chinese.
+  const savedZhDir = temporaryDirectory(t);
+  createDesktopLocalePreference(savedZhDir).set("zh-CN");
+  const savedZhMain = loadMain(savedZhDir, { preferredLanguages: ["en-US"], locale: "en-US" });
+  await savedZhMain.bootstrap();
+  assert.match(decodeURIComponent(savedZhMain.windows[0].url), /<html lang="zh-CN">/);
+  assert.equal(JSON.parse(savedZhMain.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale, "zh-CN");
+
+  // 4. Undetectable POSIX locale falls back safely to zh-CN.
+  const posixDir = temporaryDirectory(t);
+  const posixMain = loadMain(posixDir, { preferredLanguages: ["C"], locale: "POSIX" });
+  await posixMain.bootstrap();
+  assert.equal(JSON.parse(posixMain.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale, "zh-CN");
+});

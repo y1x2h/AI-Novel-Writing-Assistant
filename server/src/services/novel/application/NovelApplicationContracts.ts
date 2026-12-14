@@ -17,6 +17,7 @@ export interface NovelApplicationServices {
   createChapter: NovelApplicationMethod;
   updateChapter: NovelApplicationMethod;
   deleteChapter: NovelApplicationMethod;
+  setChapterProvenance: NovelApplicationMethod;
   listCharacters: NovelApplicationMethod;
   createCharacter: NovelApplicationMethod;
   updateCharacter: NovelApplicationMethod;
@@ -75,6 +76,9 @@ export interface NovelApplicationServices {
   getChapterEditorWorkspace: NovelApplicationMethod;
   reanalyzeChapterEditorWorkspace: NovelApplicationMethod;
   markChapterDiagnosticHandled: NovelApplicationMethod;
+  getNovelHumanStyleFeedback: NovelApplicationMethod;
+  recordNovelHumanStyleFeedback: NovelApplicationMethod;
+  removeNovelHumanStyleFeedback: NovelApplicationMethod;
   getNovelState: NovelApplicationMethod;
   getLatestStateSnapshot: NovelApplicationMethod;
   getNovelCharacterStates: NovelApplicationMethod;
@@ -142,6 +146,7 @@ export const novelApplicationServiceMethodNames = [
   "createChapter",
   "updateChapter",
   "deleteChapter",
+  "setChapterProvenance",
   "listCharacters",
   "createCharacter",
   "updateCharacter",
@@ -198,6 +203,9 @@ export const novelApplicationServiceMethodNames = [
   "getChapterEditorWorkspace",
   "reanalyzeChapterEditorWorkspace",
   "markChapterDiagnosticHandled",
+  "getNovelHumanStyleFeedback",
+  "recordNovelHumanStyleFeedback",
+  "removeNovelHumanStyleFeedback",
   "getNovelState",
   "getLatestStateSnapshot",
   "getNovelCharacterStates",

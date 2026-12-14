@@ -1,9 +1,10 @@
 import { exactCharacter } from "./ownership";
 import { compact, nullable, type ConsumerWriter } from "./types";
+import { mergeVerifiedVoiceEvidence } from "../../../../../services/novel/characterDialogue/voiceContext";
 
 export const writeKnowledge: ConsumerWriter = async ({ tx, context, output }) => {
   const novelId = context.run.progress.unit.novelId;
-  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, currentState: true } });
+  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, aliasesJson: true, currentState: true } });
   let count = 0; let unresolvedIdentityCount = 0;
   for (const update of output.characterKnowledgeStates) {
     const id = exactCharacter(characters, { name: update.characterName });
@@ -21,7 +22,7 @@ export const writeKnowledge: ConsumerWriter = async ({ tx, context, output }) =>
 
 export const writeMind: ConsumerWriter = async ({ tx, context, output }) => {
   const { novelId, chapterId } = context.run.progress.unit;
-  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true } });
+  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, aliasesJson: true } });
   let count = 0; let unresolvedIdentityCount = 0;
   for (const update of output.characterMindDeltas) {
     const characterId = exactCharacter(characters, { name: update.characterName });
@@ -31,7 +32,8 @@ export const writeMind: ConsumerWriter = async ({ tx, context, output }) => {
     await tx.characterMindSnapshot.create({ data: { novelId, characterId, sourceChapterId: chapterId, sourceType: "artifact_delta",
       currentInterpretation: compact(update.currentInterpretation), privateIntent: nullable(update.privateIntent), activePlan: nullable(update.activePlan),
       emotionalStance: nullable(update.emotionalStance), actionTendency: nullable(update.actionTendency), decisionTrigger: nullable(update.decisionTrigger),
-      beliefsJson: JSON.stringify(update.beliefs), misbeliefsJson: JSON.stringify(update.misbeliefs), evidenceJson: JSON.stringify(update.evidence),
+      beliefsJson: JSON.stringify(update.beliefs), misbeliefsJson: JSON.stringify(update.misbeliefs),
+      evidenceJson: JSON.stringify(mergeVerifiedVoiceEvidence(update.evidence, update.spokenQuotes, context.content)),
       confidence: update.confidence ?? null, isCurrent: true } }); count++;
   }
   return { characterMindSnapshotCount: count, unresolvedIdentityCount };

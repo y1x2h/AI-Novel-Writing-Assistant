@@ -1,24 +1,25 @@
 import { z } from "zod";
 import { styleSignalPolicySchema } from "./styleEngine.js";
-import { characterLocationStateSchema } from "./characterLocation";
+import { carryoverSourceProperNounsSchema } from "./creativeCarryoverContract.js";
+import { characterLocationStateSchema } from "./characterLocation.js";
 import {
   chapterScenePlanSchema,
   lengthBudgetContractSchema,
-} from "./chapterLengthControl";
+} from "./chapterLengthControl.js";
 import {
   canonicalStateSnapshotSchema,
   chapterStateGoalSchema,
   chapterPayoffDirectiveSchema,
   generationNextActionSchema,
-} from "./canonicalState";
-import { characterResourceContextSchema } from "./characterResource";
-import { storyWorldSliceSchema } from "./storyWorldSlice";
-import { timelineCheckResultSchema, timelineContextForChapterSchema } from "./timeline";
+} from "./canonicalState.js";
+import { characterResourceContextSchema } from "./characterResource.js";
+import { storyWorldSliceSchema } from "./storyWorldSlice.js";
+import { timelineCheckResultSchema, timelineContextForChapterSchema } from "./timeline.js";
 import {
   EMPTY_READER_EXPERIENCE_CONTRACT,
   readerExperienceContractSchema,
-} from "./novel/readerExperience";
-import type { LLMProvider } from "./llm";
+} from "./novel/readerExperience.js";
+import type { LLMProvider } from "./llm.js";
 import {
   dynamicCharacterRiskLevelSchema,
   runtimeDynamicCharacterOverviewSchema,
@@ -110,6 +111,7 @@ export const runtimePlanSchema = z.object({
 export const runtimeCharacterSchema = z.object({
   id: z.string(),
   name: z.string(),
+  aliases: z.array(z.string()).optional(),
   role: z.string(),
   personality: z.string().nullable().optional(),
   background: z.string().nullable().optional(),
@@ -337,6 +339,7 @@ export const chapterMissionContextSchema = z.object({
   title: z.string(),
   objective: z.string(),
   expectation: z.string(),
+  summary: z.string().nullable().optional(),
   taskSheet: z.string().nullable().optional(),
   targetWordCount: z.number().int().nullable().optional(),
   planRole: storyPlanRoleSchema.nullable().optional(),
@@ -516,6 +519,7 @@ export const chapterWriteContextSchema = z.object({
   styleContract: runtimeStyleContractSchema.nullable().optional(),
   styleConstraints: z.array(z.string()).default([]),
   continuationConstraints: z.array(z.string()).default([]),
+  adaptationCarryoverGuidance: z.string().nullable().optional(),
   ragFacts: z.array(z.string()).default([]),
   completedMilestones: z.array(z.string()).default([]),
   recentScenePatterns: z.array(z.string()).default([]),
@@ -545,6 +549,13 @@ export const chapterRepairContextSchema = z.object({
 
 export const generationContextPackageSchema = z.object({
   chapter: runtimeChapterSchema,
+  confirmedChapterContract: z.object({
+    purpose: z.string().nullable().optional(),
+    summary: z.string(),
+    exclusiveEvent: z.string().nullable().optional(),
+    endingState: z.string().nullable().optional(),
+    nextChapterEntryState: z.string().nullable().optional(),
+  }).nullable().optional(),
   plan: runtimePlanSchema.nullable(),
   canonicalState: canonicalStateSnapshotSchema.nullable().optional(),
   nextAction: generationNextActionSchema.default("write_chapter"),
@@ -567,6 +578,7 @@ export const generationContextPackageSchema = z.object({
   // Snapshot the book's review choice; older context producers retain the enabled default.
   postGenerationStyleReviewEnabled: z.boolean().optional(),
   styleSignalPolicy: styleSignalPolicySchema.optional(),
+  adaptationForbiddenSourceProperNouns: carryoverSourceProperNounsSchema.optional(),
   characterDynamics: runtimeDynamicCharacterOverviewSchema.nullable().optional(),
   characterMindStates: z.array(runtimeCharacterMindStateSchema).default([]),
   // Optional for older preview / recovery context producers; runtime consumers default to no guidance.

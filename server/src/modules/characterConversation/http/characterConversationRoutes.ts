@@ -1,5 +1,9 @@
 import { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import {
+  characterDialogueInfluenceActivateInputSchema,
+  characterDialogueInfluenceDismissInputSchema,
+} from "@ai-novel/shared/types/characterDialogue";
 import { z } from "zod";
 import { authMiddleware } from "../../../middleware/auth";
 import { validate } from "../../../middleware/validate";
@@ -14,6 +18,13 @@ const subjectSchema = z.object({
 });
 const sessionSchema = subjectSchema.extend({ sessionId: z.string().trim().min(1) });
 const turnSchema = sessionSchema.extend({ message: z.string().trim().min(1).max(800) });
+const scopeCheckBodySchema = subjectSchema.extend({
+  influenceId: z.string().trim().min(1).optional(),
+  targetStartChapterOrder: z.coerce.number().int().positive().optional(),
+  targetEndChapterOrder: z.coerce.number().int().positive().optional(),
+});
+const activateBodySchema = subjectSchema.merge(characterDialogueInfluenceActivateInputSchema);
+const dismissBodySchema = subjectSchema.merge(characterDialogueInfluenceDismissInputSchema);
 
 export function parseCharacterConversationSubjectQuery(query: unknown) {
   return subjectSchema.parse(query);
@@ -47,15 +58,58 @@ router.post("/sessions/:sessionId/turns", validate({ params: z.object({ sessionI
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) { next(error); }
 });
-router.post("/sessions/:sessionId/influence/activate", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: subjectSchema }), async (req, res, next) => {
+router.get("/influences", validate({ query: subjectSchema }), async (req, res, next) => {
   try {
-    const data = await characterConversationService.activateInfluence(req.body as z.infer<typeof subjectSchema>, String(req.params.sessionId));
+    const data = await characterConversationService.listCharacterInfluences(parseCharacterConversationSubjectQuery(req.query));
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) { next(error); }
 });
-router.post("/sessions/:sessionId/influence/dismiss", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: subjectSchema }), async (req, res, next) => {
+router.post("/influences/:influenceId/withdraw", validate({ params: z.object({ influenceId: z.string().trim().min(1) }), body: subjectSchema }), async (req, res, next) => {
   try {
-    const data = await characterConversationService.dismissInfluence(req.body as z.infer<typeof subjectSchema>, String(req.params.sessionId));
+    const data = await characterConversationService.withdrawInfluence(req.body as z.infer<typeof subjectSchema>, String(req.params.influenceId));
+    res.json({ success: true, data } satisfies ApiResponse<typeof data>);
+  } catch (error) { next(error); }
+});
+router.post("/sessions/:sessionId/influence/scope-check", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: scopeCheckBodySchema }), async (req, res, next) => {
+  try {
+    const { influenceId, targetStartChapterOrder, targetEndChapterOrder, ...subject } = req.body as z.infer<typeof scopeCheckBodySchema>;
+    const data = await characterConversationService.checkInfluenceScope(subject, String(req.params.sessionId), {
+      influenceId,
+      targetStartChapterOrder,
+      targetEndChapterOrder,
+    });
+    res.json({ success: true, data } satisfies ApiResponse<typeof data>);
+  } catch (error) { next(error); }
+});
+router.post("/sessions/:sessionId/influence/activate", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: activateBodySchema }), async (req, res, next) => {
+  try {
+    const {
+      influenceId,
+      expectedUpdatedAt,
+      targetStartChapterOrder,
+      targetEndChapterOrder,
+      confirmSupersede,
+      confirmedConflictIds,
+      ...subject
+    } = req.body as z.infer<typeof activateBodySchema>;
+    const data = await characterConversationService.activateInfluence(subject, String(req.params.sessionId), {
+      influenceId,
+      expectedUpdatedAt,
+      targetStartChapterOrder,
+      targetEndChapterOrder,
+      confirmSupersede,
+      confirmedConflictIds,
+    });
+    res.json({ success: true, data } satisfies ApiResponse<typeof data>);
+  } catch (error) { next(error); }
+});
+router.post("/sessions/:sessionId/influence/dismiss", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: dismissBodySchema }), async (req, res, next) => {
+  try {
+    const { influenceId, expectedUpdatedAt, ...subject } = req.body as z.infer<typeof dismissBodySchema>;
+    const data = await characterConversationService.dismissInfluence(subject, String(req.params.sessionId), {
+      influenceId,
+      expectedUpdatedAt,
+    });
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) { next(error); }
 });

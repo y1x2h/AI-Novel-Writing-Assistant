@@ -65,6 +65,7 @@ function extractionFixture() {
   let currentResources = resources;
   let adjustments = new Map();
   const {ChapterArtifactDeltaService} = loadRuntimeSource('ChapterArtifactDeltaService.ts', {
+    '@ai-novel/shared/characters': require('@ai-novel/shared/characters'),
     '../../../db/prisma': {prisma: {
       novel: {findUnique: async () => ({title: '本书'})},
       chapter: {findFirst: async () => ({id: 'c', order: 3, title: '本章', taskSheet: '入库房'})},
@@ -86,7 +87,13 @@ function extractionFixture() {
     '../fact/NovelFactService': {}, '../novelP0Utils': {}, '../state/StateCommitService': {},
     '../state/stateProposalSourceQuality': {}, './artifactSync/ChapterArtifactSyncResult': {},
     './artifactSync/ChapterArtifactContentVersion': {buildChapterArtifactContentHash: value => `hash:${value}`},
-    './artifactSync/context': {buildChapterArtifactLedgerContext},
+    './artifactSync/context': {
+      ...require('../../dist/services/novel/runtime/artifactSync/context'),
+      buildChapterArtifactLedgerContext,
+    },
+    './artifactSync/timelineFromArtifactDelta': {
+      prepareArtifactTimelineInput: async () => ({ timelineExtractionEnabled: false, timelineContextText: '' }),
+    },
     './artifactSync/facts': {},
     '../characters/locations': {
       characterLocationService:{readBeforeChapter:async()=>new Map([["a",{currentLocation:"牢房",sourceChapterOrder:2,evidence:"甲被押进牢房。"}]])},

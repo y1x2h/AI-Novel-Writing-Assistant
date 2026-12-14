@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 ExplosiveCoderflome and contributors
 // Additional terms under AGPL-3.0 section 7 apply. See NOTICE.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, screen, shell } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,11 +34,44 @@ import {
 import { initializeDesktopUpdater, type DesktopUpdaterController } from "./runtime/updater";
 import { createDesktopLogBundle } from "./runtime/logBundle";
 import { createOnboardingTipStore } from "./runtime/preferences/onboardingTips";
+import {
+  createDebouncedWindowStateSaver,
+  createWindowStateStore,
+  MIN_WINDOW_HEIGHT,
+  MIN_WINDOW_WIDTH,
+} from "./runtime/preferences/windowState";
+import { createDesktopLocalePreference } from "./runtime/locale";
 
 const APP_USER_MODEL_ID = "com.ai-novel.desktop";
-const MAIN_WINDOW_BACKGROUND = "#08101f";
+const LIGHT_WINDOW_BACKGROUND = "#ffffff";
+const DARK_WINDOW_BACKGROUND = "#0f172a";
 const BOOTSTRAP_CHANNEL = "desktop:bootstrap-state-changed";
 const UPDATER_CHANNEL = "desktop:updater-state-changed";
+const desktopLocale = createDesktopLocalePreference(resolveDesktopAppDataDir());
+const nativeText = desktopLocale.text;
+const windowStateStore = createWindowStateStore(
+  path.join(resolveDesktopAppDataDir(), "preferences", "window-state.json"),
+);
+
+function isDarkSystemAppearance(): boolean {
+  try {
+    return Boolean(nativeTheme?.shouldUseDarkColors);
+  } catch {
+    return false;
+  }
+}
+
+function resolveWindowBackgroundColor(): string {
+  return isDarkSystemAppearance() ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND;
+}
+
+function readActiveDisplayWorkAreas() {
+  try {
+    return screen?.getAllDisplays?.().map((display) => display.workArea) ?? [];
+  } catch {
+    return [];
+  }
+}
 
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
@@ -49,6 +82,7 @@ let rendererReady = false;
 let appShellReady = false;
 let serverHealthy = false;
 let mainWindowShown = false;
+let mainWindowRestoreMaximized = false;
 let bootstrapFailed = false;
 let initialUpdateCheckScheduled = false;
 
@@ -121,10 +155,10 @@ function updateBootstrapProgress(): void {
     setBootstrapSnapshot(createBootstrapSnapshot({
       state: "starting-server",
       stage: "server-starting",
-      title: "正在启动本地写作引擎",
+      title: nativeText("startingEngine"),
       detail: rendererReady
-        ? "桌面启动壳已经显示，正在等待打包后的本地服务进入可用状态。"
-        : "正在拉起桌面本地服务，并准备用户数据目录。",
+        ? nativeText("waitingForEngine")
+        : nativeText("preparingData"),
     }));
     return;
   }
@@ -133,8 +167,8 @@ function updateBootstrapProgress(): void {
     setBootstrapSnapshot(createBootstrapSnapshot({
       state: "loading-ui",
       stage: "server-healthy",
-      title: "正在加载桌面工作区",
-      detail: "本地服务已经可用，正在渲染桌面端首屏工作区。",
+      title: nativeText("loadingWorkspace"),
+      detail: nativeText("loadingWorkspaceDetail"),
     }));
     return;
   }
@@ -142,11 +176,33 @@ function updateBootstrapProgress(): void {
   setBootstrapSnapshot(createBootstrapSnapshot({
     state: "ready",
     stage: "main-window-shown",
-    title: "桌面工作区已就绪",
-    detail: "启动壳、本地服务和工作区界面都已准备完成。",
+    title: nativeText("workspaceReady"),
+    detail: nativeText("workspaceReadyDetail"),
     canRetry: false,
   }));
-  maybeScheduleUpdateCheck();
+  maybeScheduleUpdateCheck(4_000);
+}
+
+function persistMainWindowState(target: BrowserWindow | null): void {
+  if (!target || target.isDestroyed()) {
+    return;
+  }
+  const bounds = typeof target.getNormalBounds === "function"
+    ? target.getNormalBounds()
+    : typeof target.getBounds === "function"
+      ? target.getBounds()
+      : null;
+  if (!bounds) {
+    return;
+  }
+  const isMaximized = typeof target.isMaximized === "function" ? target.isMaximized() : false;
+  windowStateStore.write({
+    width: bounds.width,
+    height: bounds.height,
+    x: bounds.x,
+    y: bounds.y,
+    isMaximized,
+  });
 }
 
 function showMainWindowIfReady(): void {
@@ -154,6 +210,9 @@ function showMainWindowIfReady(): void {
     return;
   }
 
+  if (mainWindowRestoreMaximized && typeof mainWindow.maximize === "function") {
+    mainWindow.maximize();
+  }
   mainWindow.show();
   mainWindow.focus();
   mainWindowShown = true;
@@ -175,17 +234,23 @@ function createMainWindow(port: number): BrowserWindow {
     updateChannel: resolveDesktopUpdateChannel(),
   });
   runtimeConfig.accessToken = configureDesktopAccessToken(app.isPackaged);
+  runtimeConfig.uiLocale = desktopLocale.get();
+  runtimeConfig.uiFontSize = desktopLocale.getFontSize();
   process.env.AI_NOVEL_DESKTOP_RUNTIME = JSON.stringify(runtimeConfig);
   const windowIcon = resolveDesktopWindowIcon();
+  const savedWindowState = windowStateStore.read(readActiveDisplayWorkAreas());
+  mainWindowRestoreMaximized = savedWindowState.isMaximized;
 
   const window = new BrowserWindow({
-    width: 1440,
-    height: 960,
-    minWidth: 1100,
-    minHeight: 720,
+    width: savedWindowState.width,
+    height: savedWindowState.height,
+    ...(typeof savedWindowState.x === "number" ? { x: savedWindowState.x } : {}),
+    ...(typeof savedWindowState.y === "number" ? { y: savedWindowState.y } : {}),
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: MAIN_WINDOW_BACKGROUND,
+    backgroundColor: resolveWindowBackgroundColor(),
     icon: windowIcon,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -193,6 +258,13 @@ function createMainWindow(port: number): BrowserWindow {
       nodeIntegration: false,
     },
   });
+
+  const windowStateSaver = createDebouncedWindowStateSaver(() => persistMainWindowState(window), 250);
+  window.on("resize", () => windowStateSaver.schedule());
+  window.on("move", () => windowStateSaver.schedule());
+  window.on("maximize", () => windowStateSaver.flush());
+  window.on("unmaximize", () => windowStateSaver.flush());
+  window.on("close", () => windowStateSaver.flush());
 
   if (runtimeConfig.accessToken) {
     window.webContents.session.webRequest.onBeforeSendHeaders({ urls: [`${runtimeConfig.apiBaseUrl}/*`] }, (details, callback) => {
@@ -216,9 +288,9 @@ function createMainWindow(port: number): BrowserWindow {
   return window;
 }
 
-function createSplashHtml(): string {
+function createSplashHtml(isDark: boolean): string {
   const brandMark = `
-    <svg width="96" height="96" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <svg width="56" height="56" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
         <linearGradient id="desktopBrandGradient" x1="14" y1="12" x2="82" y2="84" gradientUnits="userSpaceOnUse">
           <stop stop-color="#1A5F7A" />
@@ -236,19 +308,26 @@ function createSplashHtml(): string {
     </svg>
   `;
 
+  const bg = isDark ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND;
+  const fg = isDark ? "#f8fafc" : "#0f172a";
+  const muted = isDark ? "#94a3b8" : "#64748b";
+  const track = isDark ? "rgba(248, 250, 252, 0.14)" : "rgba(15, 23, 42, 0.1)";
+  const bar = isDark ? "#f8fafc" : "#0f172a";
+  const border = isDark ? "rgba(148, 163, 184, 0.16)" : "rgba(15, 23, 42, 0.08)";
+
   return `<!DOCTYPE html>
-  <html lang="zh-CN">
+  <html lang="${desktopLocale.get()}">
     <head>
       <meta charset="UTF-8" />
       <meta
         http-equiv="Content-Security-Policy"
         content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"
       />
-      <title>AI 小说创作工作台</title>
+      <title>${nativeText("appTitle")}</title>
       <style>
         :root {
-          color-scheme: dark;
-          font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+          color-scheme: ${isDark ? "dark" : "light"};
+          font-family: "IBM Plex Sans", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
         }
 
         body {
@@ -256,69 +335,72 @@ function createSplashHtml(): string {
           min-height: 100vh;
           display: grid;
           place-items: center;
-          background:
-            radial-gradient(circle at top left, rgba(59, 130, 246, 0.18), transparent 42%),
-            radial-gradient(circle at bottom right, rgba(245, 158, 11, 0.15), transparent 38%),
-            linear-gradient(145deg, #08101f 0%, #122033 55%, #101d2e 100%);
-          color: #f8fafc;
+          background: ${bg};
+          color: ${fg};
+          border: 1px solid ${border};
+          box-sizing: border-box;
         }
 
         .panel {
           width: 100%;
-          max-width: 420px;
-          padding: 28px 32px;
-          border-radius: 28px;
-          background: rgba(7, 12, 24, 0.72);
-          border: 1px solid rgba(148, 163, 184, 0.16);
-          box-shadow: 0 20px 80px rgba(2, 6, 23, 0.45);
+          max-width: 340px;
+          padding: 24px;
           text-align: center;
         }
 
         .title {
           margin: 18px 0 8px;
-          font-size: 24px;
-          font-weight: 700;
-          letter-spacing: 0.01em;
+          font-size: 18px;
+          font-weight: 600;
+          letter-spacing: -0.01em;
         }
 
         .subtitle {
           margin: 0;
-          color: rgba(226, 232, 240, 0.82);
-          font-size: 14px;
+          color: ${muted};
+          font-size: 13px;
           line-height: 1.6;
         }
 
         .meter {
-          margin-top: 24px;
-          height: 8px;
-          width: 100%;
+          margin: 22px auto 0;
+          height: 3px;
+          width: 180px;
           border-radius: 999px;
-          background: rgba(148, 163, 184, 0.18);
+          background: ${track};
           overflow: hidden;
         }
 
         .meter > span {
           display: block;
-          width: 44%;
+          width: 42%;
           height: 100%;
           border-radius: inherit;
-          background: linear-gradient(90deg, #76e5ff 0%, #f6b24c 100%);
-          animation: travel 1.4s ease-in-out infinite;
+          background: ${bar};
+          animation: travel 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
           transform-origin: left center;
         }
 
         @keyframes travel {
-          0% { transform: translateX(-85%); }
-          50% { transform: translateX(120%); }
-          100% { transform: translateX(230%); }
+          0% { transform: translateX(-100%); }
+          55% { transform: translateX(135%); }
+          100% { transform: translateX(260%); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .meter > span {
+            animation: none;
+            width: 45%;
+            transform: translateX(60%);
+          }
         }
       </style>
     </head>
     <body>
       <main class="panel">
         ${brandMark}
-        <div class="title">AI 小说创作工作台</div>
-        <p class="subtitle">Biz Novel Studio 正在准备本地写作引擎。</p>
+        <div class="title">${nativeText("appTitle")}</div>
+        <p class="subtitle">${nativeText("splashDescription")}</p>
         <div class="meter"><span></span></div>
       </main>
     </body>
@@ -327,9 +409,10 @@ function createSplashHtml(): string {
 
 function createSplashWindow(): BrowserWindow {
   const windowIcon = resolveDesktopWindowIcon();
+  const isDark = isDarkSystemAppearance();
   const window = new BrowserWindow({
-    width: 500,
-    height: 360,
+    width: 420,
+    height: 280,
     show: true,
     resizable: false,
     minimizable: false,
@@ -338,23 +421,43 @@ function createSplashWindow(): BrowserWindow {
     frame: false,
     alwaysOnTop: true,
     title: "Biz Novel Studio",
-    backgroundColor: MAIN_WINDOW_BACKGROUND,
+    backgroundColor: resolveWindowBackgroundColor(),
     icon: windowIcon,
   });
 
-  const splashUrl = `data:text/html;charset=UTF-8,${encodeURIComponent(createSplashHtml())}`;
+  const splashUrl = `data:text/html;charset=UTF-8,${encodeURIComponent(createSplashHtml(isDark))}`;
   void window.loadURL(splashUrl);
   return window;
 }
 
+function readDesktopSystemLocales(): string[] {
+  const locales: string[] = [];
+  try {
+    const preferred = app.getPreferredSystemLanguages?.();
+    if (Array.isArray(preferred)) {
+      for (const item of preferred) {
+        if (typeof item === "string" && item.trim()) locales.push(item);
+      }
+    }
+  } catch { /* Unavailable before ready or on restricted environments. */ }
+  try {
+    const primary = app.getLocale?.();
+    if (typeof primary === "string" && primary.trim() && !locales.includes(primary)) {
+      locales.push(primary);
+    }
+  } catch { /* Unavailable before ready or on restricted environments. */ }
+  return locales;
+}
+
 async function bootstrapDesktopApp(): Promise<void> {
+  desktopLocale.applySystemLocalesIfUnset(readDesktopSystemLocales());
   appendBootstrapStage("app-ready", "Electron app reported ready.");
   cleanupDesktopLogs();
   setBootstrapSnapshot(createBootstrapSnapshot({
     state: "launching",
     stage: "app-ready",
-    title: "正在启动桌面工作区",
-    detail: "Electron 已就绪，正在打开桌面启动壳。",
+    title: nativeText("startingWorkspace"),
+    detail: nativeText("openingWorkspace"),
     canRetry: false,
   }));
 
@@ -363,12 +466,11 @@ async function bootstrapDesktopApp(): Promise<void> {
   setBootstrapSnapshot(createBootstrapSnapshot({
     state: "launching",
     stage: "splash-shown",
-    title: "桌面启动壳已显示",
-    detail: "正在准备桌面运行时环境和随包资源。",
+    title: nativeText("startupVisible"),
+    detail: nativeText("preparingResources"),
     canRetry: false,
   }));
   initializeDesktopUpdaterController();
-  maybeScheduleUpdateCheck(1_000);
 
   const pendingImportPath = extractPendingDatabaseImportPath(process.argv);
   if (pendingImportPath) {
@@ -376,8 +478,8 @@ async function bootstrapDesktopApp(): Promise<void> {
     setBootstrapSnapshot(createBootstrapSnapshot({
       state: "launching",
       stage: "splash-shown",
-      title: "正在导入旧版本地数据",
-      detail: "正在把你选择的旧 web 本地数据库接管到桌面版数据目录。",
+      title: nativeText("importingData"),
+      detail: nativeText("importingDataDetail"),
       canRetry: false,
     }));
     importLegacyDatabaseFromPath(pendingImportPath);
@@ -441,10 +543,10 @@ async function showBootstrapFailureDialog(error: unknown): Promise<void> {
   const errorMessage = error instanceof Error ? error.message : String(error);
   const result = await dialog.showMessageBox({
     type: "error",
-    title: "AI 小说创作工作台启动失败",
-    message: "桌面应用未能完成初始化。",
-    detail: `${errorMessage}\n\n日志目录:\n${logDir}\n\n日志文件:\n${logFilePath}`,
-    buttons: ["打开日志目录", "复制日志路径", "退出"],
+    title: nativeText("failureTitle"),
+    message: nativeText("failureMessage"),
+    detail: nativeText("failureDetail", {error: errorMessage, logDir, logFile: logFilePath}),
+    buttons: [nativeText("openLogs"), nativeText("copyLogPath"), nativeText("exit")],
     defaultId: 0,
     cancelId: 2,
     noLink: true,
@@ -466,6 +568,14 @@ function registerDesktopIpcHandlers(): void {
   );
   ipcMain.handle("desktop:get-dismissed-onboarding-tips", () => onboardingTips.read());
   ipcMain.handle("desktop:dismiss-onboarding-tip", (_event, storageKey: unknown) => onboardingTips.dismiss(storageKey));
+  ipcMain.on("desktop:get-ui-locale", (event: unknown) => {
+    (event as { returnValue: unknown }).returnValue = desktopLocale.get();
+  });
+  ipcMain.handle("desktop:set-ui-locale", (_event, locale: unknown) => desktopLocale.set(locale));
+  ipcMain.on("desktop:get-ui-font-size", (event) => {
+    event.returnValue = desktopLocale.getFontSize();
+  });
+  ipcMain.handle("desktop:set-ui-font-size", (_event, size: unknown) => desktopLocale.setFontSize(size));
   ipcMain.handle("desktop:get-bootstrap-snapshot", () => desktopBootstrapStore.getSnapshot());
   ipcMain.handle("desktop:get-updater-snapshot", () => desktopUpdaterStore.getSnapshot());
   ipcMain.handle("desktop:get-data-import-snapshot", () => getDesktopDataImportSnapshot());
@@ -486,9 +596,9 @@ function registerDesktopIpcHandlers(): void {
   ipcMain.handle("desktop:bundle-logs", async () => {
     const suggestedName = `Biz-Novel-Studio-logs-${new Date().toISOString().replace(/[:.]/g, "-")}.zip`;
     const result = await dialog.showSaveDialog({
-      title: "保存桌面日志包",
+      title: nativeText("saveLogBundle"),
       defaultPath: path.join(app.getPath("downloads"), suggestedName),
-      filters: [{ name: "日志压缩包", extensions: ["zip"] }],
+      filters: [{ name: nativeText("logArchive"), extensions: ["zip"] }],
     });
     if (result.canceled || !result.filePath) return null;
     const bootstrap = desktopBootstrapStore.getSnapshot();
@@ -527,12 +637,12 @@ function registerDesktopIpcHandlers(): void {
     if (!sourcePath) {
       const importSnapshot = getDesktopDataImportSnapshot();
       const dialogResult = await dialog.showOpenDialog({
-        title: "Select the old web database",
-        buttonLabel: "Import this database",
+        title: nativeText("selectDatabase"),
+        buttonLabel: nativeText("importDatabase"),
         defaultPath: suggestedSourcePath ?? path.dirname(importSnapshot.currentDatabasePath),
         filters: [
-          { name: "SQLite databases", extensions: ["db", "sqlite", "sqlite3"] },
-          { name: "All files", extensions: ["*"] },
+          { name: nativeText("sqliteDatabases"), extensions: ["db", "sqlite", "sqlite3"] },
+          { name: nativeText("allFiles"), extensions: ["*"] },
         ],
         properties: ["openFile"],
       });
@@ -550,18 +660,10 @@ function registerDesktopIpcHandlers(): void {
     const importSnapshot = getDesktopDataImportSnapshot();
     const confirmation = await dialog.showMessageBox({
       type: "warning",
-      title: "Import old local data",
-      message: "Import the selected web database into the desktop app?",
-      detail: [
-        "Before importing, close the old web/dev app so the source SQLite file is not still being written.",
-        "",
-        "The desktop app will restart once to finish the import.",
-        "",
-        `Import from: ${sourcePath}`,
-        `Desktop database: ${importSnapshot.currentDatabasePath}`,
-        `Backup directory: ${importSnapshot.backupDirectory}`,
-      ].join("\n"),
-      buttons: ["Import and restart", "Cancel"],
+      title: nativeText("importTitle"),
+      message: nativeText("importMessage"),
+      detail: nativeText("importDetail", {sourcePath, databasePath: importSnapshot.currentDatabasePath, backupDirectory: importSnapshot.backupDirectory}),
+      buttons: [nativeText("importAndRestart"), nativeText("cancel")],
       defaultId: 0,
       cancelId: 1,
       noLink: true,
@@ -622,7 +724,7 @@ async function handleBootstrapFailure(error: unknown): Promise<void> {
   setBootstrapSnapshot(createBootstrapSnapshot({
     state: "error",
     stage: "error",
-    title: "桌面启动失败",
+    title: nativeText("startupFailed"),
     detail: errorMessage,
   }));
 

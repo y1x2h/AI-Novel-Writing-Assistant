@@ -1,8 +1,13 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { createHash } from "node:crypto";
 import type {
   ShortStoryReferenceSelection, ShortStoryReferenceSnapshot, ShortStoryReferenceContract, ShortStoryReferenceView,
 } from "@ai-novel/shared/types/shortStoryReference";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
+import {
+  evaluateBookAnalysisSourceCoverage,
+  formatBookAnalysisSourceCoverageForPrompt,
+} from "@ai-novel/shared/utils/bookAnalysisCoverage";
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { isEmptySucceededBookAnalysisSection } from "../../../../services/bookAnalysis/shared/bookAnalysis.status";
@@ -13,6 +18,7 @@ export function referenceContract(snapshot: ShortStoryReferenceSnapshot | null):
   if (!snapshot) return undefined;
   return {
     sourceTitle: snapshot.sourceTitle, goal: snapshot.goal, structureLessons: snapshot.structureLessons,
+    ...(snapshot.closenessMode ? {closenessMode: snapshot.closenessMode} : {}),
     pacingLessons: snapshot.pacingLessons, styleLessons: snapshot.styleLessons, endingLessons: snapshot.endingLessons,
     endingEvidence: snapshot.endingEvidence, originalityConstraints: snapshot.originalityConstraints,
   };
@@ -56,19 +62,25 @@ export class ShortStoryReferenceService {
     }
     const conclusions = sections.map((section) => ({
       sectionKey: section!.sectionKey, title: section!.title,
-      content: section!.editedContent?.trim() || [section!.aiContent?.trim(), section!.structuredDataJson?.trim()]
+      content: section!.editedContent?.trim() || [section!.structuredDataJson?.trim(), section!.aiContent?.trim()]
         .filter(Boolean).join("\n\n"),
       evidence: section!.evidenceJson,
     }));
+    const sourceCoverage = evaluateBookAnalysisSourceCoverage({
+      totalChars: analysis.documentVersion.content?.length ?? 0,
+      sourceStartOffset: analysis.sourceStartOffset,
+      sourceEndOffset: analysis.sourceEndOffset,
+      sourceScopeLabel: analysis.sourceScopeLabel,
+    });
     const revision = createHash("sha256").update(JSON.stringify({
       documentVersionId: analysis.documentVersionId, contentHash: analysis.documentVersion.contentHash,
       scope: [analysis.sourceStartOffset, analysis.sourceEndOffset], conclusions,
       updatedAt: sections.map((section) => section!.updatedAt.toISOString()),
     })).digest("hex");
-    return { analysis, conclusions, revision };
+    return { analysis, conclusions, revision, sourceCoverage };
   }
 
-  async create(selection: ShortStoryReferenceSelection, idea: string, taskId: string): Promise<ShortStoryReferenceSnapshot> {
+  async create(selection: ShortStoryReferenceSelection, idea: string, taskId: string, writingLanguage?: WritingLanguage): Promise<ShortStoryReferenceSnapshot> {
     const goal = selection.goal.trim();
     if (!goal || goal.length > 4000) throw new AppError("请说明你希望借鉴的内容，最多 4000 字。", 400);
     const source = await this.source(selection);
@@ -77,13 +89,20 @@ export class ShortStoryReferenceService {
     }
     const result = await runStructuredPrompt({
       asset: shortStoryReferenceExtractPrompt,
-      promptInput: { idea, goal, conclusions: source.conclusions },
-      options: { taskId, stage: "creation_intent", itemKey: "reference_extract", entrypoint: "creation_studio",
+      promptInput: {
+        idea,
+        goal,
+        closenessMode: selection.closenessMode,
+        sourceCoverage: formatBookAnalysisSourceCoverageForPrompt(source.sourceCoverage),
+        conclusions: source.conclusions,
+      },
+      options: { taskId, writingLanguage, stage: "creation_intent", itemKey: "reference_extract", entrypoint: "creation_studio",
         temperature: 0.3, maxTokens: 5000 },
     });
     const current = await this.source(selection);
     if (current.revision !== source.revision) throw new AppError("参考结论在读取期间发生变化，请重新生成方向。", 409);
     return { ...result.output, schemaVersion: 1, mode: "adaptation", sourceTitle: source.analysis.document.title,
+      ...(selection.closenessMode ? {closenessMode: selection.closenessMode} : {}),
       goal, originalIdea: idea, analysisId: source.analysis.id, documentId: source.analysis.documentId,
       documentVersionId: source.analysis.documentVersionId, documentVersionNumber: source.analysis.documentVersion.versionNumber,
       analysisRevision: source.revision, selection: { ...selection, goal }, selectedConclusions: source.conclusions };

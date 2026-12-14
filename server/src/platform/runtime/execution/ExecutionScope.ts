@@ -1,6 +1,6 @@
 import {AsyncLocalStorage} from "node:async_hooks";
 
-const executions = new AsyncLocalStorage<AbortSignal>();
+const executions = new AsyncLocalStorage<AbortSignal | undefined>();
 
 /** Runtime authority only. Never use cancellation as a quality/intent decision. */
 export function withExecutionSignal<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {

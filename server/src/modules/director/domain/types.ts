@@ -1,8 +1,16 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { OutlineBindingRef } from "@ai-novel/shared/types/outlineOpenBook";
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
 export type ArtifactType = string;
 
 export type ArtifactStatus = "draft" | "confirmed" | "user_edited" | "stale";
+
+export const DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE = "DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE";
+export const DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE = "DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE";
+
+export type DirectorExecutionWindowFailureCode =
+  | typeof DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE
+  | typeof DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE;
 
 /** Invalid persisted facts are a safety boundary, never a transient model failure. */
 export class FactIntegrityError extends Error {
@@ -85,10 +93,13 @@ export interface RunContract {
 }
 
 export interface RunLaunchInput {
+  /** Frozen at run creation. Historical runs use the original Chinese output contract. */
+  writingLanguage?: WritingLanguage;
   outlineBinding?: OutlineBindingRef;
   storyInput: string;
   estimatedChapterCount: number;
   userPreferredVolumeCount?: number;
+  polishChapterTitles?: boolean;
   chapterTokenLimit?: number;
   chapterBudgetAutomatic?: boolean;
   temperature?: number;
@@ -101,6 +112,8 @@ export interface RunLaunchInput {
   issuePolicyMode?: IssuePolicyMode;
   /** Confirmed pre-book snapshot, supplied by the opening adapter. */
   openingIssuePolicy?: DirectorIssuePolicy;
+  /** Verifies that storyInput was prepared from the carryover saved when the run opens. */
+  openingCarryoverContractHash?: string;
 }
 
 export type RunStatus =
@@ -150,6 +163,7 @@ export interface StopSignal {
   reason: string;
   action?: StopSignalAction;
   source?: "quality" | "runtime" | "retry_policy";
+  chapterRoute?: {jobId: string; chapterId: string; fingerprint: string | null};
 }
 
 export interface FactsSnapshot {

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { styleRewriteScopeSchema } from "@ai-novel/shared/types/styleEngine";
+import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import { z } from "zod";
 import { llmProviderSchema } from "../llm/providerSchema";
 import { authMiddleware } from "../middleware/auth";
@@ -147,6 +148,7 @@ const effectiveAntiAiRulesQuerySchema = z.object({
   chapterId: z.string().trim().optional(),
   styleProfileId: z.string().trim().optional(),
   taskStyleProfileId: z.string().trim().optional(),
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
 });
 
 const testWriteSchema = z.object({

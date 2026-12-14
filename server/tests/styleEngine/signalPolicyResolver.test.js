@@ -61,7 +61,8 @@ test('signalCalibration never leaks into the style contract text', () => {
     antiAiRules: [],
   });
 
-  assert.match(compiled.style, /colloquial/);
+  // 写法合约只渲染作者可读的语域描述，内部 register 枚举不得出现在提示词文本里。
+  assert.match(compiled.style, /口语/);
   for (const text of [compiled.style, compiled.contract.language.text, compiled.contract.language.lines.join('\n')]) {
     assert.doesNotMatch(text, /signalCalibration/);
     assert.doesNotMatch(text, /clusterCount/);

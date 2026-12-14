@@ -18,6 +18,7 @@ import {saveOpeningCast} from "./opening/saveOpeningCast";
 import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { buildCharacterCastContextBlocks } from "../../../prompting/prompts/novel/characterPreparation.contextBlocks";
+import { extractBookMechanicsFromConstraintEngineJson } from "../storyMacro/storyMacroPlanSchema";
 import {
   characterCastOptionNormalizePrompt,
   characterCastOptionPrompt,
@@ -289,6 +290,7 @@ export class CharacterPreparationService {
             chapter30Payoff: true,
             escalationLadder: true,
             relationshipMainline: true,
+            absoluteRedLinesJson: true,
           },
         },
         primaryStoryMode: {
@@ -359,6 +361,7 @@ export class CharacterPreparationService {
       corePromise: novel.bible?.mainPromise ?? null,
       coreSetting: novel.bible?.coreSetting ?? null,
       characterArcs: novel.bible?.characterArcs ?? null,
+      mechanicsDecisionText: extractBookMechanicsFromConstraintEngineJson(novel.storyMacroPlan?.constraintEngineJson),
       worldRules: worldContext?.worldRulesText ?? null,
       worldStage: worldContext?.worldStageText ?? null,
       worldFocusHints: options.useWorldContext === false ? null : options.worldFocusHints,
@@ -474,6 +477,7 @@ export class CharacterPreparationService {
   }
 
   private async repairCharacterCastOptions(input: {
+    novelId: string;
     parsed: CharacterCastOptionResponseParsed;
     assessment: CharacterCastBatchAssessment;
     contextBlocks: ReturnType<typeof buildCharacterCastContextBlocks>;
@@ -487,6 +491,7 @@ export class CharacterPreparationService {
       },
       contextBlocks: input.contextBlocks,
       options: {
+        novelId: input.novelId,
         provider: input.options.provider,
         model: input.options.model,
         temperature: Math.max(0.2, Math.min(input.options.temperature ?? 0.55, 0.6)),
@@ -637,6 +642,7 @@ export class CharacterPreparationService {
       },
       contextBlocks: context.contextBlocks,
       options: {
+        novelId,
         provider: options.provider,
         model: options.model,
         temperature: options.temperature ?? 0.5,
@@ -648,6 +654,7 @@ export class CharacterPreparationService {
     let assessment = assessCharacterCastBatch(parsed.options, context.storyInput);
     if (assessment.autoApplicableOptionIndex === null) {
       parsed = await this.repairCharacterCastOptions({
+        novelId,
         parsed,
         assessment,
         contextBlocks: context.contextBlocks,

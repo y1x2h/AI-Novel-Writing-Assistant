@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type {
   ContentProvenance,
   StateChangeProposal,
@@ -38,7 +39,23 @@ import {
 } from "../state/stateProposalSourceQuality";
 import { ChapterArtifactContentVersionError } from "./artifactSync/ChapterArtifactSyncResult";
 import { buildChapterArtifactContentHash } from "./artifactSync/ChapterArtifactContentVersion";
-import { buildChapterArtifactLedgerContext } from "./artifactSync/context";
+import {
+  buildChapterArtifactLedgerContext,
+  buildKnowledgeBoundaryLine,
+  clampConfidence,
+  cleanNullableText,
+  cleanOptionalText,
+  mergeKnowledgeBoundaryState,
+  normalizeLedgerKey,
+  normalizeName,
+  resolveCharacter,
+  stringifyActiveCharacterDialogueInfluenceText,
+  stringifyPreviousState,
+  uniqueTextItems,
+  type ActiveCharacterDialogueInfluenceSummary,
+} from "./artifactSync/context";
+export { mergeKnowledgeBoundaryState };
+import { prepareArtifactTimelineInput } from "./artifactSync/timelineFromArtifactDelta";
 import { characterLocationService, formatCharacterLocationContext } from "../characters/locations";
 
 const ARTIFACT_DELTA_SOURCE_TYPE = "chapter_artifact_delta";
@@ -47,6 +64,7 @@ const ARTIFACT_DELTA_SOURCE_STAGE = "chapter_execution";
 type CharacterLookupItem = {
   id: string;
   name: string;
+  aliasesJson?: string;
   role: string;
   castRole: string | null;
   currentGoal: string | null;
@@ -64,17 +82,7 @@ type ChapterArtifactPayoffDelta = ChapterArtifactDeltaOutput["payoffDeltas"][num
 type ChapterArtifactKnowledgeState = ChapterArtifactDeltaOutput["characterKnowledgeStates"][number];
 type ChapterArtifactDialogueInfluenceResolution = ChapterArtifactDeltaOutput["characterDialogueInfluenceResolutions"][number];
 
-type ActiveCharacterDialogueInfluence = {
-  id: string;
-  characterId: string;
-  characterName: string;
-  summary: string;
-  behaviorGuidance: string;
-  emotionalGuidance: string | null;
-  relationTension: string | null;
-  targetStartChapterOrder: number;
-  targetEndChapterOrder: number;
-};
+type ActiveCharacterDialogueInfluence = ActiveCharacterDialogueInfluenceSummary;
 
 export interface ChapterArtifactDeltaSyncInput {
   novelId: string;
@@ -149,135 +157,6 @@ export interface ChapterArtifactConsumerResult {
 
 export const buildContentHash = buildChapterArtifactContentHash;
 
-function normalizeName(value: string | null | undefined): string {
-  return compactText(value).replace(/\s+/g, "").toLowerCase();
-}
-
-function cleanOptionalText(value: string | null | undefined): string | undefined {
-  const normalized = compactText(value);
-  return normalized || undefined;
-}
-
-function cleanNullableText(value: string | null | undefined): string | null {
-  return compactText(value) || null;
-}
-
-function clampConfidence(value: number | null | undefined): number | null {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.max(0, Math.min(1, value))
-    : null;
-}
-
-function resolveCharacter(
-  characters: Array<{ id: string; name: string }>,
-  name: string | null | undefined,
-): { id: string; name: string } | null {
-  const normalized = normalizeName(name);
-  if (!normalized) {
-    return null;
-  }
-  const exact = characters.find((item) => normalizeName(item.name) === normalized);
-  if (exact) {
-    return exact;
-  }
-  const fuzzy = characters.find((item) => {
-    const itemName = normalizeName(item.name);
-    return itemName && (normalized.includes(itemName) || itemName.includes(normalized));
-  });
-  return fuzzy ?? null;
-}
-
-function uniqueTextItems(items: string[] | null | undefined, maxItems: number): string[] {
-  const result: string[] = [];
-  const seen = new Set<string>();
-  for (const item of items ?? []) {
-    const normalized = compactText(item);
-    if (!normalized || seen.has(normalized)) {
-      continue;
-    }
-    seen.add(normalized);
-    result.push(normalized);
-    if (result.length >= maxItems) {
-      break;
-    }
-  }
-  return result;
-}
-
-function buildKnowledgeBoundaryLine(state: ChapterArtifactKnowledgeState): string | null {
-  const knownFacts = uniqueTextItems(state.knownFacts, 5);
-  const hiddenFacts = uniqueTextItems(state.hiddenFacts, 5);
-  if (knownFacts.length === 0 && hiddenFacts.length === 0) {
-    return null;
-  }
-  return [
-    "【信息边界】",
-    knownFacts.length > 0 ? `已知：${knownFacts.join("；")}` : "已知：无新增",
-    hiddenFacts.length > 0 ? `未知/不应超前知情：${hiddenFacts.join("；")}` : "未知/不应超前知情：无",
-  ].join("");
-}
-
-export function mergeKnowledgeBoundaryState(
-  currentState: string | null | undefined,
-  boundaryLine: string,
-): string {
-  const base = String(currentState ?? "")
-    .replace(/\n?【信息边界】[^\n]*/g, "")
-    .trim();
-  const cappedBoundary = boundaryLine.slice(0, 1200);
-  const baseBudget = Math.max(0, 1200 - cappedBoundary.length - (base ? 1 : 0));
-  const cappedBase = base.slice(0, baseBudget).trim();
-  return [cappedBase, cappedBoundary].filter(Boolean).join("\n");
-}
-
-function normalizeLedgerKey(title: string, fallback: string): string {
-  const base = compactText(title)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 96);
-  return base || fallback;
-}
-
-function stringifyActiveCharacterDialogueInfluenceText(items: ActiveCharacterDialogueInfluence[]): string {
-  return items.slice(0, 8).map((item) => [
-    `- influenceId=${item.id}`,
-    `角色=${item.characterName}`,
-    `对话沉淀=${item.summary}`,
-    `窗口=${item.targetStartChapterOrder}-${item.targetEndChapterOrder}`,
-    `行动倾向=${item.behaviorGuidance}`,
-    item.emotionalGuidance ? `情绪倾向=${item.emotionalGuidance}` : "",
-    item.relationTension ? `关系张力=${item.relationTension}` : "",
-  ].filter(Boolean).join(" | ")).join("\n");
-}
-
-function stringifyPreviousState(snapshot: Awaited<ReturnType<typeof stateService.getLatestSnapshotBeforeChapter>>): string {
-  if (!snapshot) {
-    return "";
-  }
-  const characterLines = snapshot.characterStates
-    .map((item) => item.summary?.trim())
-    .filter((item): item is string => Boolean(item))
-    .slice(0, 6);
-  const relationLines = snapshot.relationStates
-    .map((item) => item.summary?.trim())
-    .filter((item): item is string => Boolean(item))
-    .slice(0, 5);
-  const infoLines = snapshot.informationStates
-    .map((item) => `${item.holderType}:${item.fact}`)
-    .slice(0, 6);
-  const foreshadowLines = snapshot.foreshadowStates
-    .map((item) => `${item.title}(${item.status})`)
-    .slice(0, 6);
-  return [
-    snapshot.summary ? `摘要：${snapshot.summary}` : "",
-    characterLines.length > 0 ? `角色：\n${characterLines.map((item) => `- ${item}`).join("\n")}` : "",
-    relationLines.length > 0 ? `关系：\n${relationLines.map((item) => `- ${item}`).join("\n")}` : "",
-    infoLines.length > 0 ? `信息：\n${infoLines.map((item) => `- ${item}`).join("\n")}` : "",
-    foreshadowLines.length > 0 ? `伏笔：\n${foreshadowLines.map((item) => `- ${item}`).join("\n")}` : "",
-  ].filter(Boolean).join("\n\n");
-}
-
 export class ChapterArtifactDeltaService {
   async syncChapterArtifacts(input: ChapterArtifactDeltaSyncInput): Promise<ChapterArtifactDeltaSyncResult> {
     const extraction = await this.extractChapterArtifacts(input);
@@ -315,6 +194,7 @@ export class ChapterArtifactDeltaService {
         select: {
           id: true,
           name: true,
+          aliasesJson: true,
           role: true,
           castRole: true,
           currentGoal: true,
@@ -347,7 +227,7 @@ export class ChapterArtifactDeltaService {
     }
     const adjustments = input.artifactSyncPolicy === "director_v2"
       ? await readChapterCharacterAdjustments(prisma, input.novelId, chapter.order) : null;
-    const characters = rawCharacters.map(character => ({ ...character, ...adjustments?.get(character.id) }));
+    const characters = rawCharacters.map(character => ({ ...character, ...adjustments?.get(character.id), name: adjustments?.get(character.id)?.name ?? character.name }));
 
     const activeCharacterDialogueInfluences = await this.listActiveCharacterDialogueInfluences({
       novelId: input.novelId,
@@ -359,9 +239,20 @@ export class ChapterArtifactDeltaService {
 
     const previousSnapshot = await stateService.getLatestSnapshotBeforeChapter(input.novelId, chapter.order);
     const contentHash = buildContentHash(content);
-    const ledgerContext = buildChapterArtifactLedgerContext({characters, resources: existingResources, payoffs: payoffRows});
+    const ledgerContext = buildChapterArtifactLedgerContext({
+      characters,
+      resources: existingResources,
+      payoffs: payoffRows,
+      chapterOrder: chapter.order,
+    });
     const locationStates = input.artifactSyncPolicy === "director_v2"
       ? await characterLocationService.readBeforeChapter({novelId: input.novelId, chapterOrder: chapter.order, characters}) : null;
+    const timelineInput = await prepareArtifactTimelineInput({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      chapterOrder: chapter.order,
+      content,
+    });
     const result = await runStructuredPrompt({
       asset: chapterArtifactDeltaPrompt,
       promptInput: {
@@ -373,8 +264,9 @@ export class ChapterArtifactDeltaService {
         locationTrackingEnabled: Boolean(locationStates),
         characterCandidateResolutionEnabled: input.artifactSyncPolicy === "director_v2" && !!input.directorRunId,
         characterLocationText: locationStates ? formatCharacterLocationContext(characters, locationStates) : "",
-        previousStateText: stringifyPreviousState(previousSnapshot).slice(0, 5000),
-        activeCharacterDialogueInfluenceText: stringifyActiveCharacterDialogueInfluenceText(activeCharacterDialogueInfluences).slice(0, 3500),
+        ...timelineInput,
+        previousStateText: stringifyPreviousState(previousSnapshot).slice(0, 2400),
+        activeCharacterDialogueInfluenceText: stringifyActiveCharacterDialogueInfluenceText(activeCharacterDialogueInfluences).slice(0, 1800),
         chapterContent: content.slice(0, 26000),
       },
       options: {
@@ -609,6 +501,7 @@ export class ChapterArtifactDeltaService {
       select: {
         id: true,
         name: true,
+        aliasesJson: true,
         role: true,
         castRole: true,
         currentGoal: true,
@@ -1035,7 +928,7 @@ export class ChapterArtifactDeltaService {
     output: ChapterArtifactDeltaOutput;
     expectedChapterContent: string;
   }): Promise<number> {
-    const characterByName = new Map(input.characters.map((item) => [normalizeName(item.name), item]));
+    const characterByName = createCharacterNameIndex(input.characters);
     const [currentVolume, relations] = await Promise.all([
       prisma.volumePlan.findFirst({
         where: {
@@ -1178,7 +1071,7 @@ export class ChapterArtifactDeltaService {
     characters: CharacterLookupItem[];
     output: ChapterArtifactDeltaOutput;
   }): Promise<number> {
-    const characterByName = new Map(input.characters.map((item) => [normalizeName(item.name), item]));
+    const characterByName = createCharacterNameIndex(input.characters);
     const updates = input.output.characterKnowledgeStates
       .map((state) => {
         const character = characterByName.get(normalizeName(state.characterName));

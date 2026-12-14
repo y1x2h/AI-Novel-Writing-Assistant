@@ -15,15 +15,28 @@ import {
   shouldUseAutoDirectorMobileFullWidthContent,
 } from "@/mobile/autoDirector";
 import { CreationSetupProvider } from "@/components/onboarding/CreationSetupContext";
+import { useDemoSession } from "./demo/DemoRuntime";
 
 const MobileTerminal = lazy(() => import("@/mobile/terminal").then(module => ({ default: module.MobileTerminal })));
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "ai-novel.sidebar.collapsed";
 const WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY = "ai-novel.workspace-rail.collapsed";
-const DEFAULT_APP_MAIN_CLASS_NAME = "h-[calc(100dvh-4rem)] min-w-0 flex-1 overflow-y-auto p-6";
+const DEFAULT_APP_MAIN_CLASS_NAME = "flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-6";
 const DIRECTOR_APP_MAIN_CLASS_NAME = "h-full min-h-0 min-w-0 flex-1 overflow-hidden p-6";
 
+function readStoredBoolean(key: string): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(key) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export default function AppLayout() {
+  const demoSession = useDemoSession();
   const location = useLocation();
   const isManuscriptWorkspace = Boolean(matchPath("/novels/:id/revision", location.pathname) || location.pathname === "/novels/import-manuscript");
   const isDirectorNovel = Boolean(matchPath("/lab/director/:novelId", location.pathname));
@@ -31,8 +44,8 @@ export default function AppLayout() {
     isDirectorNovel
     || matchPath("/novels/:id/ai-usage", location.pathname),
   );
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [isWorkspaceRailCollapsed, setIsWorkspaceRailCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => readStoredBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY));
+  const [isWorkspaceRailCollapsed, setIsWorkspaceRailCollapsed] = useState(() => readStoredBoolean(WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY));
   const [workspaceNavMode, setWorkspaceNavMode] = useState<"workspace" | "project">("project");
   const isMobileViewport = useIsMobileViewport();
   const isNovelPreview = Boolean(matchPath("/novels/:id/preview", location.pathname));
@@ -67,18 +80,19 @@ export default function AppLayout() {
   );
 
   useEffect(() => {
-    const storedValue = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
-    setIsSidebarCollapsed(storedValue === "true");
-    const workspaceRailValue = window.localStorage.getItem(WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY);
-    setIsWorkspaceRailCollapsed(workspaceRailValue === "true");
-  }, []);
-
-  useEffect(() => {
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(isSidebarCollapsed));
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(isSidebarCollapsed));
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
   }, [isSidebarCollapsed]);
 
   useEffect(() => {
-    window.localStorage.setItem(WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY, String(isWorkspaceRailCollapsed));
+    try {
+      window.localStorage.setItem(WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY, String(isWorkspaceRailCollapsed));
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
   }, [isWorkspaceRailCollapsed]);
 
   useEffect(() => {
@@ -97,7 +111,7 @@ export default function AppLayout() {
     return (
       <CreationSetupProvider>
         <TaskRecoveryProvider>
-          <div className="h-[100dvh] overflow-hidden bg-background text-foreground">
+          <div className={demoSession ? "h-full overflow-hidden bg-background text-foreground" : "h-[100dvh] overflow-hidden bg-background text-foreground"}>
             <AutoDirectorPauseNotificationWatcher />
             <LLMSelectionBootstrap />
             <Suspense fallback={<AppRouteFallback />}>
@@ -113,7 +127,7 @@ export default function AppLayout() {
   return (
     <CreationSetupProvider>
     <TaskRecoveryProvider>
-      <div className="h-[100dvh] overflow-hidden bg-background">
+      <div className={demoSession ? "flex h-full flex-col overflow-hidden bg-background" : "flex h-[100dvh] flex-col overflow-hidden bg-background"}>
         <AutoDirectorPauseNotificationWatcher />
         <LLMSelectionBootstrap />
         <Navbar
@@ -121,7 +135,7 @@ export default function AppLayout() {
           workspaceNavMode={isNovelWorkspace ? workspaceNavMode : undefined}
           onWorkspaceNavModeChange={isNovelWorkspace ? setWorkspaceNavMode : undefined}
         />
-        <div className="flex h-[calc(100dvh-4rem)] min-h-0">
+        <div className="flex min-h-0 flex-1">
           {!isDirectorWorkbench && !isChapterEditor && !isManuscriptWorkspace ? <div className={useMobileFullWidthContent ? "hidden md:block" : "shrink-0"}>
             {isNovelWorkspace && workspaceNavMode === "workspace" && workspaceRoute ? (
               <NovelWorkspaceRail
@@ -139,9 +153,16 @@ export default function AppLayout() {
             )}
           </div> : null}
           <main className={(isDirectorNovel || isManuscriptWorkspace) ? DIRECTOR_APP_MAIN_CLASS_NAME : useMobileFullWidthContent ? AUTO_DIRECTOR_MOBILE_CLASSES.appMain : DEFAULT_APP_MAIN_CLASS_NAME}>
-            <Suspense fallback={<AppRouteFallback />}>
-              <Outlet />
-            </Suspense>
+            <div
+              key={location.pathname}
+              className={(isDirectorNovel || isManuscriptWorkspace)
+                ? "app-page-enter h-full min-h-0 min-w-0 flex-1"
+                : "app-page-enter flex min-h-full min-w-0 flex-1 flex-col"}
+            >
+              <Suspense fallback={<AppRouteFallback />}>
+                <Outlet />
+              </Suspense>
+            </div>
           </main>
         </div>
         <TaskRecoveryDialog />

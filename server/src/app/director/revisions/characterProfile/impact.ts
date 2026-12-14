@@ -4,7 +4,6 @@ import {
   characterProfileImpactCandidateSchema,
   characterProfileImpactParagraphSchema,
   characterProfileImpactRequestSchema,
-  characterProfileImpactSuggestionSchema,
   characterProfileImpactResourceTypes,
   type CharacterProfileImpactApply,
   type CharacterProfileImpactCandidate,
@@ -13,7 +12,7 @@ import {
 } from "@ai-novel/shared/types/director/characterProfileImpact";
 import {
   characterProfileDraftSchema,
-  characterProfileValueIssue,
+  characterProfileValueUiMessage,
   type CharacterProfileDraft,
   type CharacterProfileSave,
 } from "@ai-novel/shared/types/director/characterProfile";
@@ -23,7 +22,7 @@ import { ragConfig } from "../../../../config/rag";
 import { novelEventBus } from "../../../../events/publisher";
 import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
-import { characterProfileImpactPrompt } from "../../../../prompting/prompts/novel/character/characterProfileImpact.prompt";
+import { characterProfileImpactPrompt, materializeCharacterProfileImpactSuggestions } from "../../../../prompting/prompts/novel/character/characterProfileImpact.prompt";
 import { readCharacterProfile } from "./profile";
 import { chapterParagraphs } from "@ai-novel/shared/types/chapterEditor/document";
 
@@ -214,20 +213,9 @@ export async function previewCharacterProfileImpact(novelId: string, characterId
     },
     options: {novelId, stage: "character_profile_impact", itemKey: "character_profile_impact", triggerReason: "character_profile_changed"},
   });
-  const suggestions = result.output.suggestions.map(suggestion => {
-    const candidate = snapshot.candidates.find(item => item.id === suggestion.candidateId);
-    if (!candidate) return suggestion;
-    return {
-      ...suggestion,
-      title: candidate.title,
-      updatedAt: candidate.updatedAt,
-      before: candidate.before,
-      ...(candidate.resourceType === "prose" && candidate.paragraphs ? {paragraphs: suggestion.paragraphs?.length ? suggestion.paragraphs : candidate.paragraphs} : {}),
-    };
-  });
   return {
     ...snapshot,
-    suggestions: suggestions.map(suggestion => characterProfileImpactSuggestionSchema.parse(suggestion)),
+    suggestions: materializeCharacterProfileImpactSuggestions(result.output, snapshot.candidates),
     prompt: {
       id: result.meta.invocation.promptId, version: result.meta.invocation.promptVersion,
       provider: result.meta.provider ?? "", model: result.meta.model ?? "",
@@ -297,8 +285,8 @@ export async function applyCharacterProfileImpact(novelId: string, characterId: 
       }
     }
     for (const change of parsed.changes) {
-      const issue = characterProfileValueIssue(change.field, change.after);
-      if (issue) throw new AppError(issue, 400);
+      const issue = characterProfileValueUiMessage(change.field, change.after);
+      if (issue) throw new AppError(issue.fallback, 400, {uiMessage: issue});
     }
     const nextName = parsed.changes.find(change => change.field === "name")?.after;
     if (nextName !== undefined) {

@@ -15,21 +15,13 @@
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><img src="https://img.shields.io/github/v/release/ExplosiveCoderflome/AI-Novel-Writing-Assistant?style=flat-square&amp;label=Windows%20%E6%A1%8C%E9%9D%A2%E7%89%88&amp;color=17556b" alt="最新桌面版本" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-17556b?style=flat-square" alt="AGPL-3.0 许可证" /></a>
   <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-%E7%A4%BE%E5%8C%BA-FDD835?style=flat-square&amp;labelColor=222" alt="LINUX DO 社区" /></a>
-  <a href="./package.json"><img src="https://img.shields.io/badge/Monorepo-pnpm%20workspace-3C873A?style=flat-square" alt="Monorepo · pnpm workspace" /></a>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Frontend-React%20%2B%20Vite-61DAFB?style=flat-square" alt="前端 · React + Vite" />
-  <img src="https://img.shields.io/badge/Backend-Express%20%2B%20Prisma-111827?style=flat-square" alt="后端 · Express + Prisma" />
   <img src="https://img.shields.io/badge/AI-LangChain-0EA5E9?style=flat-square" alt="AI · LangChain" />
   <img src="https://img.shields.io/badge/Agent-LangGraph-7C3AED?style=flat-square" alt="Agent · LangGraph" />
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Editor-Plate-7C3AED?style=flat-square" alt="编辑器 · Plate" />
-  <img src="https://img.shields.io/badge/Database-SQLite%20%2B%20PostgreSQL-111827?style=flat-square" alt="数据库 · SQLite + PostgreSQL" />
   <img src="https://img.shields.io/badge/RAG-Qdrant-E63946?style=flat-square" alt="向量检索 · Qdrant" />
-  <img src="https://img.shields.io/badge/Desktop-Electron-47848F?style=flat-square" alt="桌面端 · Electron" />
 </p>
 
 <p align="center">
@@ -44,7 +36,6 @@
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">问题反馈</a>
 </p>
 
-<p align="center"><sub>This project is tested with BrowserStack.</sub></p>
 
 ---
 
@@ -56,31 +47,37 @@
 
 ## 最新更新
 
-### 2026-11-24（开发版）
-
-#### 优化
-
-- 源码版开发与构建环境切换到 Node.js 24，前端构建使用 Vite 8，减少新环境与正式运行时之间的差异。
-- 默认类型检查使用更快的 TSRS，同时保留 TypeScript 7 beta 检查入口，升级后的代码仍可执行兼容性校验。
+### 2026-12-14
 
 #### 新增
 
-- 角色资料保存前会识别简介、世界设定、人物关系、卷章规划和正文中的受影响位置，并由 AI 给出带原文依据的修改建议。作者可以逐项确认后应用简介、设定、关系和规划建议，正文先进入核对清单。
-- 角色资料与已确认建议使用同一笔保存，写入前会检查角色资料和受影响资料的原值及更新时间。已有其他编辑时会要求重新检查，避免覆盖新内容。
-- 正文影响建议会按章节和段落打开正文修订入口，作者可在原文上下文中确认 AI 候选后逐段应用。段落发生变化时会停止自动修订并要求重新检查影响范围。
-
-- 短篇和长篇生成完成后都会结合本书写法检查模板感、总结腔、解释过量和机械重复，并在源页面展示表达提醒与修订结果。
-- 短篇审校、局部修整和修订任务共享同一套写法约束。表达问题会作为可继续处理的质量提醒，不会单独打断完整成稿。
+- 在「系统设置 → 外观与语言」中可将界面文字调为小、标准、大或特大，默认使用标准。网页版刷新或桌面版重启后会保留你的选择。
 
 #### 修复
 
-- 短篇只遇到表达问题时可以继续交付成稿。自动修整只处理审校点名且未被手动编辑的片段，修整失败时保留原稿与提醒。
-- 没有表达检查报告的旧短篇会显示“暂无检查结果”。
+- 修复保存全书宏观规划或锁定/解锁字段时可能意外清空统一运行机制与阶段发展路线的问题；未完成核心拆解前修改或清空路线会明确提示前置条件，避免阶段模型与路线脱节。
+- 修复手动润色章节标题时可能覆盖并发修改或跨版本写入的问题：等待期间若切换分卷版本、手动修改标题或摘要、或已开写正文，系统会自动跳过对应章节并提示原因，确保大纲与正文章节标题一致。
+- 修复长篇多阶段作品在 AI 改书时远期阶段信息被截断的问题，确保各阶段的核心变化、关键抉择、代价与完成依据都能完整保留。
+- 修复角色正文改稿更换说话人后，和角色聊天仍沿用旧说话人原句示例的问题；同时清理展示与创作上下文中的内部校验标记。
+- 修复英文作品会混入中文默认去 AI 味规则的问题：中文内置表达规则改为只对中文作品生效，英文作品仅使用英文基线规则，规则列表与生效说明不再出现跨语言条目。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
-正式桌面版以 GitHub Release 的 **v0.8.12** 发布页为准。开发版功能需要在源码环境中验证。
+正式桌面版以 GitHub Release 的 **v0.9.4** 五平台安装包为准。新包发布前，可从 [GitHub Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest) 下载当前正式版。`v0.9.3`、`v0.9.2`、`v0.9.1`、`v0.9.0`、`v0.8.14`、`v0.8.13`、`v0.8.12`、`v0.8.11`、`v0.8.10`、`v0.8.9`、`v0.8.8`、`v0.8.7` 和 `v0.8.6` 均提供完整五平台安装包，`v0.8.5` 亦为完整五平台，`v0.8.4` 缺 Windows 包，`v0.8.3` 标签曾推送但打包失败、无安装包，`v0.8.2` 附注标签也不对应可下载版本。功能与致谢见[完整更新历史](docs/releases/release-notes.md)。开发版功能需要在源码环境中验证。
 
+## 赞助与支持
+
+感谢以下赞助商对本项目的支持：
+
+<p align="center">
+  <a href="https://www.blacksmith.sh/"><img src="./assets/sponsors/blacksmith-powered.png" alt="CI powered by Blacksmith" height="72" /></a>
+  <a href="https://dartnode.com"><img src="./assets/sponsors/dartnode-powered.png" alt="Powered by DartNode" height="72" /></a>
+  <a href="https://www.vultr.com/"><img src="./assets/sponsors/vultr.svg" alt="Powered by Vultr" height="72" /></a>
+</p>
+
+<p align="center">This project is tested with <a href="https://www.browserstack.com/">BrowserStack</a>. Documentation powered by <a href="https://mintlify.com">Mintlify</a>. Hosting sponsored by <a href="https://www.simafri.com/en/managed-vps/">Simafri</a> (managed VPS).</p>
+
+<!-- Verified on DartNode: DNOS-0F4D2E99 -->
 
 
 ## 现在已经能做什么
@@ -143,8 +140,16 @@ V2 单章默认上限为 **100,000 Tokens**，累计包含该章的生成、检�
 
 | 选择 | 下载文件 | 适合谁 |
 | --- | --- | --- |
-| 安装版 | `Biz-Novel-Studio-<版本>-setup-x64.exe` | 长期使用，按安装向导完成安装 |
-| 便携版 | `Biz-Novel-Studio-<版本>-portable-x64.exe` | 希望从独立目录直接启动 |
+| Windows 安装版 | `Biz-Novel-Studio-<版本>-setup-x64.exe` | 长期使用，按安装向导完成安装 |
+| Windows 便携版 | `Biz-Novel-Studio-<版本>-portable-x64.exe` | 希望从独立目录直接启动 |
+| macOS 安装包 | `Biz-Novel-Studio-<版本>-mac-arm64.dmg` / `mac-x64.dmg` | Apple Silicon（M 系列）选 `arm64`，Intel Mac 选 `x64` |
+| Linux 便携包 | `Biz-Novel-Studio-<版本>-linux-x86_64.AppImage` | Linux 桌面用户直接赋权运行 |
+
+> **macOS 首次启动提示**：当前 macOS 安装包采用完整 ad-hoc 签名，尚未接入 Apple Developer 公证。将 `Biz Novel Studio.app` 拖入「应用程序」后，如系统提示「无法验证开发者」或阻止打开，可在**系统设置 → 隐私与安全性**点击**仍要打开**，或在终端执行一次去隔离命令后再启动：
+>
+> ```bash
+> xattr -dr com.apple.quarantine "/Applications/Biz Novel Studio.app"
+> ```
 
 **[前往最新桌面版下载页 →](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)**
 
@@ -465,6 +470,10 @@ images/   功能预览与文档截图
 ```
 
 V2 内核位于 `server/src/modules/director/`，业务能力由应用层接入；V1 保留自己的编排模块。两者共用已保存的小说资产与底层章节能力，任务、恢复和版本归属独立管理。[版本隔离规则](./docs/wiki/workflows/director-version-isolation.md) · [模块边界](./docs/wiki/architecture/module-boundaries.md) · [章节生产链](./docs/wiki/workflows/chapter-production-chain.md)
+
+## 相关项目
+
+- [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill)：面向 Codex 的长篇中文小说生产 Skill。如果你习惯在编程工具里工作，可以把开书、拆书、规划、正文与修订交给 Codex 按 Skill 流程推进，产物保存在本地 Markdown / YAML 文件中，可直接阅读、编辑和备份。
 
 ## 参与项目
 

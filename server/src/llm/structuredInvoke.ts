@@ -1,14 +1,16 @@
+import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { implicatesStructuredMode, recordFailedMode, runWithInvocationChain, observeInvocationParse } from "./compatibility";
 import { ProductionBudgetExceededError } from "../modules/production/common";
+import { formatModelError } from "@ai-novel/shared/errors";
 import { declarePromptCacheBoundary, getPromptCacheBoundary } from "../platform/llm/cache";
 import { toJSONSchema } from "zod";
 import { randomUUID } from "node:crypto";
 import { beginStructuredDiagnostic, finishStructuredDiagnostic, type StructuredDiagnosticContext } from "../platform/llm/diagnostics/StructuredDiagnosticStore";
-import { emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
+import { describeProviderDefaultTruncation, emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
 import type { ZodType } from "zod";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { BaseMessage } from "@langchain/core/messages";
-import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderAuthMode, ReasoningEffort } from "@ai-novel/shared/types/llm";
 import type { TaskType } from "./modelRouter";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import {
@@ -68,6 +70,7 @@ export interface StructuredInvokeInput<T> {
   authMode?: ProviderAuthMode;
   temperature?: number;
   reasoningEnabled?: boolean;
+  reasoningEffort?: ReasoningEffort | null;
   maxTokens?: number;
   automaticMaxTokens?: number;
   timeoutMs?: number;
@@ -92,6 +95,7 @@ interface StructuredAttemptTarget {
   authMode?: ProviderAuthMode;
   temperature: number;
   reasoningEnabled?: boolean;
+  reasoningEffort?: ReasoningEffort | null;
   maxTokens?: number;
   budgetTrace?: ResolvedLLMClientOptions["budgetTrace"];
   profile: StructuredOutputProfile;
@@ -173,6 +177,7 @@ async function resolveAttemptTarget(input: {
   authMode?: ProviderAuthMode;
   temperature?: number;
   reasoningEnabled?: boolean;
+  reasoningEffort?: ReasoningEffort | null;
   maxTokens?: number;
   automaticMaxTokens?: number;
   taskType?: TaskType;
@@ -196,6 +201,7 @@ async function resolveAttemptTarget(input: {
     model: input.model,
     temperature: input.temperature,
     reasoningEnabled: input.reasoningEnabled,
+    reasoningEffort: input.reasoningEffort,
     maxTokens: input.maxTokens,
     automaticMaxTokens: input.automaticMaxTokens,
     taskType: input.taskType ?? "planner",
@@ -216,6 +222,7 @@ async function resolveAttemptTarget(input: {
     authMode: resolved.authMode,
     temperature: resolved.temperature,
     reasoningEnabled: input.reasoningEnabled,
+    reasoningEffort: input.reasoningEffort,
     maxTokens: resolved.maxTokens,
     budgetTrace: resolved.budgetTrace,
     requestProtocol: resolved.requestProtocol,
@@ -247,6 +254,7 @@ async function invokeStructuredAttempt<T>(input: {
     model: input.target.model,
     temperature: attemptTemperature,
     reasoningEnabled: input.target.reasoningEnabled,
+    reasoningEffort: input.target.reasoningEffort,
     maxTokens: input.target.maxTokens,
     budgetOrigin: input.target.budgetTrace,
     timeoutMs: input.baseInput.timeoutMs,
@@ -294,7 +302,7 @@ async function invokeStructuredAttempt<T>(input: {
   const evidence = emptyResponseEvidence(resolved.maxTokens, resolved.budgetTrace);
   let diagnosticId: string | null = null;
   try {
-    liveSession.phase("streaming", "模型正在返回结构化结果");
+    liveSession.phase("streaming", "模型正在返回结构化结果", LLM_LIVE_SYSTEM_MESSAGES.receivingStructured);
     diagnosticId = await beginStructuredDiagnostic({ meta: input.baseInput.promptMeta, context: input.baseInput.diagnosticContext,
       provider: resolved.provider, model: resolved.model, requestProtocol: resolved.requestProtocol,
       strategy: input.strategy, response: evidence });
@@ -334,7 +342,7 @@ async function invokeStructuredAttempt<T>(input: {
     const rawContent = collected.rawContent;
     evidence.failureReason = classifyResponseEvidence(evidence);
     if (terminalResponseReason(evidence.failureReason)) {
-      const failure = describeStructuredResponseFailure(evidence.failureReason!);
+      const failure = describeStructuredResponseFailure(evidence.failureReason!, evidence);
       throw buildStructuredError({
         message: `[${input.baseInput.label}] ${failure.message}`,
         category: failure.category,
@@ -359,7 +367,7 @@ async function invokeStructuredAttempt<T>(input: {
       fallbackUsed: input.fallbackUsed,
       reasoningForcedOff: resolved.reasoningForcedOff,
     });
-    liveSession.phase("validating", "正在检查生成结果");
+    liveSession.phase("validating", "正在检查生成结果", LLM_LIVE_SYSTEM_MESSAGES.checking);
     let repairStarted = false;
     const parsed = await liveSession.observe(() => parseStructuredLlmRawContentDetailed({
       rawContent,
@@ -385,7 +393,7 @@ async function invokeStructuredAttempt<T>(input: {
       onRepairOutputDelta: (content) => {
         if (!repairStarted) {
           repairStarted = true;
-          liveSession.phase("repairing", "正在修复生成结果");
+          liveSession.phase("repairing", "正在修复生成结果", LLM_LIVE_SYSTEM_MESSAGES.repairing);
         }
         liveSession.delta(content);
       },
@@ -608,6 +616,7 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
     authMode: input.authMode,
     temperature: input.temperature ?? 0.3,
     reasoningEnabled: input.reasoningEnabled,
+    reasoningEffort: input.reasoningEffort,
     maxTokens: input.maxTokens,
     automaticMaxTokens: input.automaticMaxTokens,
     taskType: input.taskType ?? "planner",
@@ -716,7 +725,9 @@ export function summarizeStructuredOutputFailure(input: {
   return {
     category,
     failureCode: `STRUCTURED_OUTPUT_${category.toUpperCase()}`,
-    summary: summaryMap[category],
+    summary: (input.error instanceof StructuredOutputError
+      ? describeProviderDefaultTruncation(input.error.diagnostics.response) : undefined)
+      ?? formatModelError(input.error) ?? summaryMap[category],
   };
 }
 

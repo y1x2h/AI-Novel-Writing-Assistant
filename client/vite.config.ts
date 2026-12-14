@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { createStartupLocaleScript } from "./src/i18n/bootstrap";
 
 interface DesktopPackageJson {
   version?: unknown;
@@ -64,7 +65,12 @@ const appVersion = resolveDesktopAppVersion();
 
 export default defineConfig({
   base: isDesktopRelativeBaseBuild ? "./" : "/",
-  plugins: [react()],
+  plugins: [react(), {
+    name: "localize-startup-html",
+    transformIndexHtml() {
+      return [{tag: "script", children: createStartupLocaleScript(), injectTo: "body" as const}];
+    },
+  }],
   define: {
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
   },
@@ -87,6 +93,35 @@ export default defineConfig({
           }
           if (id.includes("platejs") || id.includes("@platejs")) {
             return "plate-editor";
+          }
+          if (
+            id.includes("react-markdown")
+            || id.includes("rehype-")
+            || id.includes("remark-")
+            || id.includes("highlight.js")
+            || id.includes("lowlight")
+            || id.includes("unified")
+            || id.includes("micromark")
+            || id.includes("mdast-")
+            || id.includes("hast-")
+          ) {
+            return "markdown";
+          }
+          if (id.includes("recharts") || id.includes("d3-")) {
+            return "charts";
+          }
+          if (id.includes("lucide-react")) {
+            return "icons";
+          }
+          if (
+            id.includes("/react/")
+            || id.includes("\\react\\")
+            || id.includes("/react-dom/")
+            || id.includes("\\react-dom\\")
+            || id.includes("react-router")
+            || id.includes("@tanstack/react-query")
+          ) {
+            return "react-core";
           }
           return "vendor";
         },

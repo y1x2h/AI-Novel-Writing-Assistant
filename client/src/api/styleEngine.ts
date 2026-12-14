@@ -243,6 +243,7 @@ export async function getEffectiveAntiAiRules(params?: {
   chapterId?: string;
   styleProfileId?: string;
   taskStyleProfileId?: string;
+  writingLanguage?: "zh-CN" | "en";
 }) {
   const { data } = await apiClient.get<ApiResponse<AntiAiEffectiveRulesResult>>("/anti-ai-rules/effective", { params });
   return data;

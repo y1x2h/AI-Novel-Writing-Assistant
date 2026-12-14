@@ -16,6 +16,8 @@ before(async () => {
   // Isolated React regression: no browser, real API, database or paid model call.
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
   dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
   for (const [name, value] of Object.entries({
     window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
     HTMLElement: dom.window.HTMLElement, Element: dom.window.Element,
@@ -70,11 +72,13 @@ before(async () => {
       export async function mount({mode='continuation',taskId=''}={}) {
         localStorage.clear();
         globalThis.directionGenerations=0;
-        const pending=[],saves=[];
+        const pending=[],saves=[],supplements=[];
         apiClient.defaults.adapter=async config=>{
           let data={success:true,data:[]};
           if(config.url.includes('creative-carryover-contracts')) {
             data=await new Promise((resolve,reject)=>pending.push({resolve,reject,input:JSON.parse(config.data)}));
+          } else if(config.url.includes('/sections/supplement')) {
+            data=await new Promise((resolve,reject)=>supplements.push({resolve,reject,url:config.url,input:JSON.parse(config.data)}));
           } else if(config.url.includes('/tasks/')) {
             data={success:true,data:{id:taskId,meta:{seedPayload:{}}}};
           } else if(config.method==='post') {
@@ -93,12 +97,17 @@ before(async () => {
         const button=label=>[...surface.querySelectorAll('button')].find(item=>item.textContent.trim()===label);
         const flush=async callback=>act(async()=>{callback?.();await new Promise(resolve=>setTimeout(resolve,5))});
         return {
-          container,surface,pending,saves,button,
+          container,surface,pending,saves,supplements,button,
           complete:async(index,result)=>flush(()=>pending[index].resolve({success:true,data:result})),
           fail:async index=>flush(()=>pending[index].reject(new Error('model unavailable'))),
+          completeSupplement:async(index,result)=>flush(()=>supplements[index].resolve({success:true,data:result})),
           completeSave:async index=>flush(()=>saves[index].resolve({success:true,data:{id:taskId}})),
           failSave:async index=>flush(()=>saves[index].reject(new Error('save unavailable'))),
-          click:async label=>flush(()=>button(label)?.click()),
+          click:async label=>flush(()=>{
+            const target = button(label);
+            if (!target) throw new Error('Missing button: ' + label);
+            target.click();
+          }),
           switchSource:async analysis=>flush(()=>navigate(url(analysis))),
           cleanup:async()=>{await act(async()=>{root.unmount();await new Promise(resolve=>setTimeout(resolve,10))});client.clear();}
         };
@@ -173,7 +182,7 @@ test("regeneration blocks adoption until completion and a failed regeneration ke
   try {
     await page.complete(0, { status: "ready", contract: contract("adaptation") });
     assert.equal(page.surface.querySelector('[role="dialog"]'), null, "generation must not interrupt writing with a popup");
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.match(page.surface.textContent, /独立角色与世界/);
     await page.click("重新生成");
     assert.equal(page.pending.length, 2);
@@ -196,14 +205,14 @@ test("material failures and mismatched results release the request state without
   const page = await mount();
   try {
     await page.complete(0, { status: "insufficient_material", bookAnalysisId: "analysis-1", analysisTitle: "参考小说", missingSectionTitles: ["人物系统"], sourceVersionReadable: true });
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.match(page.surface.textContent, /拆书还缺少：人物系统/);
     assert.equal(page.button("采用推荐方案"), undefined);
   } finally { await page.cleanup(); }
   const mismatched = await mount();
   try {
     await mismatched.complete(0, { status: "ready", contract: contract("continuation", "another-analysis") });
-    await mismatched.click("查看创作方案");
+    await mismatched.click("查看并采用创作方案");
     assert.match(mismatched.surface.textContent, /与当前参考作品不一致/);
     assert.equal(mismatched.button("重试生成").disabled, false);
     assert.equal(mismatched.button("采用推荐方案"), undefined);
@@ -217,7 +226,7 @@ test("a late response from the previous source cannot replace the newly selected
     assert.equal(page.pending.length, 2);
     await page.complete(1, { status: "ready", contract: contract("continuation", "analysis-2", "第二本") });
     await page.complete(0, { status: "ready", contract: contract("continuation", "analysis-1", "第一本") });
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.match(page.surface.textContent, /开篇方向1第二本/);
     assert.doesNotMatch(page.surface.textContent, /开篇方向1第一本/);
     assert.equal(page.button("采用推荐方案").disabled, false);
@@ -228,7 +237,7 @@ test("adoption waits for the task save, prevents duplicate actions and stays ret
   const page = await mount({ taskId: "task-1" });
   try {
     await page.complete(0, { status: "ready", contract: contract() });
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     await page.click("采用推荐方案");
     assert.equal(page.saves.length, 1);
     assert.equal(page.saves[0].input.workflowTaskId, "task-1");
@@ -253,13 +262,13 @@ test("the idea-stage entry opens a dismissible dialog and keeps its result acros
     assert.equal(page.container.firstElementChild.querySelector("h1").textContent, "起始想法");
     assert.equal(page.container.querySelector('section[aria-label="创作承接方案"]'), null);
     assert.equal(page.surface.querySelector('[role="dialog"]'), null);
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.ok(page.surface.querySelector('[role="dialog"]'));
     await page.click("返回开书设置");
     assert.equal(page.surface.querySelector('[role="dialog"]'), null);
     await page.complete(0, { status: "ready", contract: contract() });
     assert.equal(page.surface.querySelector('[role="dialog"]'), null);
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.equal(page.button("采用推荐方案").disabled, false);
     assert.equal(page.pending.length, 1, "opening or closing the dialog must not regenerate the proposal");
     await page.click("采用推荐方案");
@@ -279,5 +288,39 @@ test("the idea-stage entry opens a dismissible dialog and keeps its result acros
     await page.click("查看已采用方案");
     assert.match(page.surface.querySelector('[role="dialog"]').textContent, /开篇方向1/);
     assert.equal(page.pending.length, 1);
+  } finally { await page.cleanup(); }
+});
+
+test("in-place section supplement triggers backfill, regenerates carryover, and displays coverage warning", async () => {
+  const page = await mount({ mode: "adaptation" });
+  try {
+    await page.complete(0, {
+      status: "insufficient_material",
+      bookAnalysisId: "analysis-1",
+      analysisTitle: "快速拆书",
+      missingSectionKeys: ["market_highlights"],
+      missingSectionTitles: ["商业化卖点"],
+      sourceVersionReadable: true,
+    });
+    await page.click("查看并采用创作方案");
+    assert.match(page.surface.textContent, /拆书还缺少：商业化卖点/);
+    assert.equal(page.button("一键补齐缺失结论")?.disabled, false);
+
+    await page.click("一键补齐缺失结论");
+    assert.equal(page.supplements.length, 1);
+    assert.deepEqual(page.supplements[0].input, { sectionKeys: ["market_highlights"] });
+    assert.equal(page.button("正在补齐缺失结论…")?.disabled, true);
+
+    await page.completeSupplement(0, { id: "analysis-1", status: "succeeded", progress: 1 });
+    assert.equal(page.pending.length, 2, "completed supplement automatically regenerates carryover plan");
+
+    await page.complete(1, {
+      status: "ready",
+      contract: contract("adaptation"),
+      coverageWarning: "这份拆书未覆盖原文开篇章节，前三章切入方向将更多依据中后段结构归纳。",
+    });
+    assert.match(page.surface.textContent, /拆书范围提示/);
+    assert.match(page.surface.textContent, /未覆盖原文开篇章节/);
+    assert.equal(page.button("采用推荐方案")?.disabled, false);
   } finally { await page.cleanup(); }
 });

@@ -13,6 +13,7 @@ export class UnknownPlanVersionError extends Error {
 }
 
 export interface ProjectionServiceDeps {
+  formatError?: (error: unknown) => string | null;
   factsLoader: Pick<FactsLoader, "load">;
   planRegistry: PlanRegistry;
   artifactTypes?: Readonly<Record<ArtifactType, ArtifactTypeInfo>>;
@@ -29,7 +30,7 @@ export class ProjectionService {
   constructor(private readonly deps: ProjectionServiceDeps) {}
 
   async get(runId: string): Promise<DashboardView> {
-    const { contract, control, facts, executionFailure, actionRejection, chapterListProgress } = await this.deps.factsLoader.load(runId);
+    const { contract, control, facts, executionFailure, executionFailureCode, actionRejection, chapterListProgress } = await this.deps.factsLoader.load(runId);
     const plan = this.deps.planRegistry.get(contract.planVersion);
     if (!plan) {
       throw new UnknownPlanVersionError(contract.planVersion);
@@ -38,11 +39,13 @@ export class ProjectionService {
     const artifactTypes = this.deps.resolveArtifactTypes
       ? await this.deps.resolveArtifactTypes({contract, control}) : this.deps.artifactTypes ?? {};
     const view = project({
+      formatError: this.deps.formatError,
       contract,
       control,
       plan,
       facts,
       executionFailure,
+      executionFailureCode,
       actionRejection,
       chapterListProgress,
       artifactTypes: Object.fromEntries(Object.entries(artifactTypes).map(([type,info]) => [type,{

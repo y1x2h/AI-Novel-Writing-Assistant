@@ -5,10 +5,12 @@ import { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
   PROVIDER_AUTH_MODES,
+  PROVIDER_REQUEST_PROTOCOLS,
   REASONING_EFFORTS,
   type BuiltinLLMProvider,
   type LLMProvider,
   type ProviderAuthMode,
+  type ProviderRequestProtocol,
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
 import { z } from "zod";
@@ -24,7 +26,12 @@ import {
   serializeModelList,
 } from "../llm/modelCatalog";
 import { llmProviderSchema } from "../llm/providerSchema";
-import { isDeepSeekThinkingModeProvider, normalizeReasoningEffort } from "../llm/reasoning";
+import {
+  isDeepSeekThinkingModeProvider,
+  normalizeDeepSeekReasoningEffort,
+  normalizeOptionalReasoningEffort,
+  supportsProviderReasoningEffort,
+} from "../llm/reasoning";
 import {
   getProviderEnvApiKey,
   getProviderEnvBaseUrl,
@@ -37,6 +44,7 @@ import {
 import { authMiddleware } from "../middleware/auth";
 import { AppError } from "../middleware/errorHandler";
 import { validate } from "../middleware/validate";
+import { describeOllamaConnectionError } from "../platform/llm/diagnostics/ollamaConnection";
 import { ragServices } from "../services/rag";
 import { providerBalanceService } from "../services/settings/ProviderBalanceService";
 import { secretStore } from "../services/settings/secretStore";
@@ -46,6 +54,15 @@ import {
   getProviderImageModelMap,
   saveProviderImageModel,
 } from "../services/settings/ProviderImageSettingsService";
+import {
+  deleteProviderExplicitReasoningEffort,
+  getProviderExplicitReasoningEffort,
+  getProviderRequestProtocol,
+  listProviderExplicitReasoningEfforts,
+  listProviderRequestProtocols,
+  saveProviderExplicitReasoningEffort,
+  saveProviderRequestProtocol,
+} from "../services/settings/ProviderProtocolSettingsService";
 import { getRagEmbeddingModelOptions } from "../services/settings/RagEmbeddingModelService";
 import { getLLMSelectionSettings } from "../services/settings/LLMSelectionSettingsService";
 import {
@@ -71,6 +88,7 @@ import {
 } from "../services/settings/worldGeneration/timeoutSettings";
 import { registerCustomProviderRoutes } from "./settings/customProviderRoutes";
 import { registerLLMSelectionRoutes } from "./settings/llmSelectionRoutes";
+import { registerModelProxyRoutes } from "./settings/modelProxyRoutes";
 import {registerChapterBudgetSettingsRoutes} from "./settings/chapterBudgetRoutes";
 
 const router = Router();
@@ -88,9 +106,10 @@ const upsertApiKeySchema = z.object({
   imageModel: z.string().trim().optional(),
   baseURL: z.union([z.string().trim().url("API URL 格式不正确。"), z.literal("")]).optional(),
   authMode: z.enum(PROVIDER_AUTH_MODES).optional(),
+  requestProtocol: z.enum(PROVIDER_REQUEST_PROTOCOLS).optional(),
   isActive: z.boolean().optional(),
   reasoningEnabled: z.boolean().optional(),
-  reasoningEffort: z.enum(REASONING_EFFORTS).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
   hiddenModels: z.array(z.string().trim().min(1).max(240)).max(200).optional(),
   concurrencyLimit: z.coerce.number().int().min(0).max(MAX_PROVIDER_CONCURRENCY_LIMIT).optional(),
   requestIntervalMs: z.coerce.number().int().min(0).max(MAX_PROVIDER_REQUEST_INTERVAL_MS).optional(),
@@ -173,6 +192,7 @@ type BuiltInProviderStatus = {
   currentImageModel: string | null;
   currentBaseURL: string;
   currentAuthMode: ProviderAuthMode;
+  requestProtocol: ProviderRequestProtocol;
   models: string[];
   freeModels: string[];
   imageModels: string[];
@@ -200,6 +220,7 @@ type CustomProviderStatus = {
   currentImageModel: string | null;
   currentBaseURL: string;
   currentAuthMode: ProviderAuthMode;
+  requestProtocol: ProviderRequestProtocol;
   models: string[];
   freeModels: string[];
   imageModels: string[];
@@ -257,6 +278,8 @@ function buildBuiltInProviderStatus(
     requestIntervalMs?: number | null;
   } | undefined,
   imageModel: string | undefined,
+  savedRequestProtocol: ProviderRequestProtocol | undefined,
+  explicitReasoningEffort: ReasoningEffort | undefined,
 ): BuiltInProviderStatus {
   const savedKey = normalizeOptionalText(item?.key);
   const envKey = getProviderEnvApiKey(provider);
@@ -273,7 +296,14 @@ function buildBuiltInProviderStatus(
   const models = filterHiddenModels(fallbackModels, hiddenModels, currentModel);
   const currentImageModel = imageModel ?? getDefaultImageModel(provider) ?? null;
   const isConfigured = requiresApiKey ? Boolean(effectiveKey && currentModel) : Boolean(currentModel && currentBaseURL);
-  const supportsReasoningEffort = isDeepSeekThinkingModeProvider(provider, currentBaseURL, currentModel);
+  const defaultRequestProtocol: ProviderRequestProtocol = provider === "anthropic" ? "anthropic" : "openai_compatible";
+  const requestProtocol = savedRequestProtocol ?? defaultRequestProtocol;
+  const supportsReasoningEffort = supportsProviderReasoningEffort(provider, currentBaseURL, currentModel, requestProtocol);
+  const reasoningEffort = supportsReasoningEffort
+    ? (isDeepSeekThinkingModeProvider(provider, currentBaseURL, currentModel)
+      ? normalizeDeepSeekReasoningEffort(item?.reasoningEffort)
+      : (explicitReasoningEffort ?? null))
+    : null;
 
   return {
     provider,
@@ -284,6 +314,7 @@ function buildBuiltInProviderStatus(
     currentImageModel,
     currentBaseURL,
     currentAuthMode: "bearer",
+    requestProtocol,
     models,
     freeModels: PROVIDERS[provider].freeModels ?? [],
     imageModels: Array.from(new Set([...getImageModelOptions(provider), currentImageModel ?? ""].filter(Boolean))),
@@ -294,7 +325,7 @@ function buildBuiltInProviderStatus(
     isConfigured,
     isActive: item?.isActive ?? isConfigured,
     reasoningEnabled: item?.reasoningEnabled ?? true,
-    reasoningEffort: supportsReasoningEffort ? normalizeReasoningEffort(item?.reasoningEffort) : null,
+    reasoningEffort,
     supportsReasoningEffort,
     hiddenModels,
     concurrencyLimit: normalizeProviderLimit(item?.concurrencyLimit),
@@ -317,7 +348,7 @@ function buildCustomProviderStatus(item: {
   availableModels?: string | null;
   concurrencyLimit?: number | null;
   requestIntervalMs?: number | null;
-}, imageModel: string | undefined): CustomProviderStatus {
+}, imageModel: string | undefined, savedRequestProtocol: ProviderRequestProtocol | undefined, explicitReasoningEffort: ReasoningEffort | undefined): CustomProviderStatus {
   const currentModel = normalizeOptionalText(item.model) ?? "";
   const currentBaseURL = normalizeOptionalText(item.baseURL) ?? "";
   const currentAuthMode = normalizeProviderAuthMode(item.authMode);
@@ -327,7 +358,13 @@ function buildCustomProviderStatus(item: {
     hiddenModels,
     currentModel,
   );
-  const supportsReasoningEffort = isDeepSeekThinkingModeProvider(item.provider, currentBaseURL, currentModel);
+  const requestProtocol = savedRequestProtocol ?? "openai_compatible";
+  const supportsReasoningEffort = supportsProviderReasoningEffort(item.provider, currentBaseURL, currentModel, requestProtocol);
+  const reasoningEffort = supportsReasoningEffort
+    ? (isDeepSeekThinkingModeProvider(item.provider, currentBaseURL, currentModel)
+      ? normalizeDeepSeekReasoningEffort(item.reasoningEffort)
+      : (explicitReasoningEffort ?? null))
+    : null;
   return {
     provider: item.provider,
     kind: "custom",
@@ -337,6 +374,7 @@ function buildCustomProviderStatus(item: {
     currentImageModel: imageModel ?? null,
     currentBaseURL,
     currentAuthMode,
+    requestProtocol,
     models,
     freeModels: [],
     imageModels: imageModel ? [imageModel] : [],
@@ -347,7 +385,7 @@ function buildCustomProviderStatus(item: {
     isConfigured: Boolean(currentModel && currentBaseURL),
     isActive: item.isActive,
     reasoningEnabled: item.reasoningEnabled ?? true,
-    reasoningEffort: supportsReasoningEffort ? normalizeReasoningEffort(item.reasoningEffort) : null,
+    reasoningEffort,
     supportsReasoningEffort,
     hiddenModels,
     concurrencyLimit: normalizeProviderLimit(item.concurrencyLimit),
@@ -361,6 +399,7 @@ registerCustomProviderRoutes(router);
 registerModelCompatibilityRoutes(router);
 registerInvocationHistoryRoutes(router);
 registerLLMSelectionRoutes(router);
+registerModelProxyRoutes(router);
 registerChapterBudgetSettingsRoutes(router);
 
 router.get("/style-engine-runtime", async (_req, res, next) => {
@@ -386,6 +425,7 @@ router.put(
         success: true,
         data,
         message: "写法引擎运行设置保存成功。",
+        uiMessage: { key: "settingsPages:completion.styleSaved" },
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);
@@ -460,13 +500,25 @@ router.put(
             ?? (isBuiltInProvider(body.embeddingProvider) ? PROVIDERS[body.embeddingProvider].baseURL : null),
           isActive: true,
         });
+        const [existingProtocol, existingExplicitEffort] = await Promise.all([
+          getProviderRequestProtocol(body.embeddingProvider),
+          getProviderExplicitReasoningEffort(body.embeddingProvider),
+        ]);
+        const cachedRagEffort = isDeepSeekThinkingModeProvider(
+          body.embeddingProvider,
+          record.baseURL ?? undefined,
+          record.model ?? undefined,
+        )
+          ? normalizeOptionalReasoningEffort(record.reasoningEffort)
+          : existingExplicitEffort;
         setProviderSecretCache(body.embeddingProvider, record.isActive ? {
           displayName: record.displayName ?? undefined,
           key: record.key ?? undefined,
           model: record.model ?? undefined,
           baseURL: record.baseURL ?? undefined,
+          requestProtocol: existingProtocol,
           reasoningEnabled: record.reasoningEnabled ?? true,
-          reasoningEffort: normalizeReasoningEffort(record.reasoningEffort),
+          reasoningEffort: cachedRagEffort,
           concurrencyLimit: record.concurrencyLimit ?? 0,
           requestIntervalMs: record.requestIntervalMs ?? 0,
         } : null);
@@ -570,13 +622,28 @@ router.get("/api-keys", async (_req, res, next) => {
       ...SUPPORTED_PROVIDERS,
       ...keys.map((item) => item.provider),
     ]));
-    const imageModelMap = await getProviderImageModelMap(allProviders);
+    const [imageModelMap, requestProtocolMap, explicitEffortMap] = await Promise.all([
+      getProviderImageModelMap(allProviders),
+      listProviderRequestProtocols(),
+      listProviderExplicitReasoningEfforts(),
+    ]);
     const builtInProviders = SUPPORTED_PROVIDERS.map((provider) =>
-      buildBuiltInProviderStatus(provider, keyMap.get(provider), imageModelMap.get(provider)),
+      buildBuiltInProviderStatus(
+        provider,
+        keyMap.get(provider),
+        imageModelMap.get(provider),
+        requestProtocolMap.get(provider),
+        explicitEffortMap.get(provider),
+      ),
     );
     const customProviders = keys
       .filter((item) => !isBuiltInProvider(item.provider))
-      .map((item) => buildCustomProviderStatus(item, imageModelMap.get(item.provider)));
+      .map((item) => buildCustomProviderStatus(
+        item,
+        imageModelMap.get(item.provider),
+        requestProtocolMap.get(item.provider),
+        explicitEffortMap.get(item.provider),
+      ));
     const data = [...builtInProviders, ...customProviders];
     res.status(200).json({
       success: true,
@@ -618,7 +685,7 @@ router.put(
       const existing = await secretStore.getProvider(provider);
       const existingRecord = existing as APIKeyRecordLike | null;
       if (!isBuiltInProvider(provider) && !existing) {
-        throw new AppError("没有找到这个自定义厂商。", 404);
+        throw new AppError("没有找到这个自定义厂商。", 404, { uiMessage: { key: "settingsPages:modelManagement.providerMissing" } });
       }
 
       const nextKey = normalizeOptionalText(body.key) ?? normalizeOptionalText(existingRecord?.key);
@@ -635,7 +702,25 @@ router.put(
         ? normalizeOptionalText(body.displayName) ?? normalizeOptionalText(existingRecord?.displayName) ?? provider
         : undefined;
       const nextReasoningEnabled = body.reasoningEnabled ?? existingRecord?.reasoningEnabled ?? false;
-      const nextReasoningEffort = normalizeReasoningEffort(body.reasoningEffort ?? existingRecord?.reasoningEffort);
+      const [existingRequestProtocol, existingExplicitEffort] = await Promise.all([
+        getProviderRequestProtocol(provider),
+        getProviderExplicitReasoningEffort(provider),
+      ]);
+      const isDeepSeekProvider = isDeepSeekThinkingModeProvider(
+        provider,
+        nextBaseURL ?? getProviderEnvBaseUrl(provider) ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].baseURL : undefined),
+        nextModel ?? getProviderEnvModel(provider) ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].defaultModel : undefined),
+      );
+      const nextExplicitEffort = body.reasoningEffort !== undefined
+        ? body.reasoningEffort
+        : existingExplicitEffort;
+      const nextReasoningEffort = isDeepSeekProvider
+        ? normalizeDeepSeekReasoningEffort(
+          body.reasoningEffort !== undefined ? body.reasoningEffort : existingRecord?.reasoningEffort,
+        )
+        : nextExplicitEffort;
+      const defaultRequestProtocol: ProviderRequestProtocol = provider === "anthropic" ? "anthropic" : "openai_compatible";
+      const nextRequestProtocol = body.requestProtocol ?? existingRequestProtocol ?? defaultRequestProtocol;
       const nextHiddenModels = body.hiddenModels ?? parseHiddenModels(existingRecord?.hiddenModels);
       const nextConcurrencyLimit = body.concurrencyLimit ?? normalizeProviderLimit(existingRecord?.concurrencyLimit);
       const nextRequestIntervalMs = body.requestIntervalMs ?? normalizeProviderLimit(existingRecord?.requestIntervalMs);
@@ -652,30 +737,30 @@ router.put(
           getRagRuntimeSettings(),
         ]);
         if (routeInUse) {
-          throw new AppError(`模型路由 ${routeInUse.taskType} 正在使用这个厂商，请先改用其他厂商。`, 400);
+          throw new AppError(`模型路由 ${routeInUse.taskType} 正在使用这个厂商，请先改用其他厂商。`, 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRoute", params: { taskType: routeInUse.taskType } } });
         }
         if (selection?.provider === provider) {
-          throw new AppError("顶部默认模型正在使用这个厂商，请先切换默认模型。", 400);
+          throw new AppError("顶部默认模型正在使用这个厂商，请先切换默认模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByDefault" } });
         }
         if (ragRuntimeSettings.enabled && ragSettings.embeddingProvider === provider) {
-          throw new AppError("知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。", 400);
+          throw new AppError("知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRetrieval" } });
         }
       }
 
       if (requiresApiKey && !effectiveKey) {
-        throw new AppError("请先填写 API Key。", 400);
+        throw new AppError("请先填写 API Key。", 400, { uiMessage: { key: "settingsPages:modelManagement.apiKeyRequired" } });
       }
       if (!isBuiltInProvider(provider) && !nextModel) {
-        throw new AppError("请先为自定义厂商选择或填写默认模型。", 400);
+        throw new AppError("请先为自定义厂商选择或填写默认模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.defaultModelRequired" } });
       }
       if (!isBuiltInProvider(provider) && !nextBaseURL) {
-        throw new AppError("请先填写自定义厂商的 API URL。", 400);
+        throw new AppError("请先填写自定义厂商的 API URL。", 400, { uiMessage: { key: "settingsPages:modelManagement.apiUrlRequired" } });
       }
       if (!isBuiltInProvider(provider) && nextAuthMode === "x-api-key" && !effectiveKey) {
-        throw new AppError("x-api-key 鉴权需要填写 API Key。", 400);
+        throw new AppError("x-api-key 鉴权需要填写 API Key。", 400, { uiMessage: { key: "settingsPages:modelManagement.authKeyRequired" } });
       }
       if (effectiveCurrentModel && nextHiddenModels.includes(effectiveCurrentModel)) {
-        throw new AppError("当前使用的模型不能隐藏，请先切换模型。", 400);
+        throw new AppError("当前使用的模型不能隐藏，请先切换模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.cannotHideCurrent" } });
       }
 
       const data = (isBuiltInProvider(provider)
@@ -705,6 +790,15 @@ router.put(
           requestIntervalMs: nextRequestIntervalMs,
         })) as APIKeyRecordLike;
 
+      if (body.requestProtocol !== undefined) {
+        await saveProviderRequestProtocol(provider, body.requestProtocol);
+      }
+      if (isDeepSeekProvider) {
+        await deleteProviderExplicitReasoningEffort(provider);
+      } else if (body.reasoningEffort !== undefined) {
+        await saveProviderExplicitReasoningEffort(provider, body.reasoningEffort);
+      }
+
       const currentImageModel = body.imageModel !== undefined
         ? await saveProviderImageModel(provider, body.imageModel)
         : await getProviderImageModelMap([provider]).then((map) => map.get(provider) ?? null);
@@ -713,19 +807,31 @@ router.put(
         currentImageModel ?? "",
       ].filter(Boolean)));
 
+      const cachedReasoningEffort = isDeepSeekProvider
+        ? normalizeOptionalReasoningEffort(data.reasoningEffort)
+        : nextExplicitEffort;
+
       setProviderSecretCache(provider, data.isActive ? {
         displayName: data.displayName ?? undefined,
         key: data.key ?? undefined,
         model: data.model ?? undefined,
         baseURL: data.baseURL ?? undefined,
         authMode: normalizeProviderAuthMode(data.authMode),
+        requestProtocol: nextRequestProtocol,
         reasoningEnabled: data.reasoningEnabled ?? true,
-        reasoningEffort: data.reasoningEffort === "low" || data.reasoningEffort === "max" ? data.reasoningEffort : "high",
+        reasoningEffort: cachedReasoningEffort,
         concurrencyLimit: data.concurrencyLimit ?? 0,
         requestIntervalMs: data.requestIntervalMs ?? 0,
       } : null);
       evictSharedLimiters(provider);
-      if (body.model !== undefined || body.baseURL !== undefined || body.key !== undefined) void probeIfEnabled({ provider, model: data.model ?? undefined, baseURL: data.baseURL ?? undefined }).catch(() => undefined);
+      if (body.model !== undefined || body.baseURL !== undefined || body.key !== undefined || body.requestProtocol !== undefined) {
+        void probeIfEnabled({
+          provider,
+          model: data.model ?? undefined,
+          baseURL: data.baseURL ?? undefined,
+          requestProtocol: nextRequestProtocol,
+        }).catch(() => undefined);
+      }
 
       const hiddenModels = parseHiddenModels(data.hiddenModels);
       let availableModels = Array.from(new Set([
@@ -734,6 +840,7 @@ router.put(
       ].filter(Boolean)));
       let models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
       let message = "厂商配置已保存。";
+      let messageKey = body.isActive === false ? "settingsPages:modelManagement.removed" : "settingsPages:modelManagement.saved";
       try {
         availableModels = await refreshProviderModels(
           provider,
@@ -744,6 +851,7 @@ router.put(
         models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
       } catch {
         message = "厂商配置已保存，但模型列表刷新失败。可以稍后在厂商卡片中刷新。";
+        messageKey = "settingsPages:modelManagement.savedWithoutModels";
       }
 
       if (!isBuiltInProvider(provider)) {
@@ -751,6 +859,18 @@ router.put(
           availableModels: serializeModelList(availableModels),
         });
       }
+
+      const supportsReasoningEffort = supportsProviderReasoningEffort(
+        provider,
+        data.baseURL ?? undefined,
+        data.model ?? undefined,
+        nextRequestProtocol,
+      );
+      const responseReasoningEffort = supportsReasoningEffort
+        ? (isDeepSeekThinkingModeProvider(provider, data.baseURL ?? undefined, data.model ?? undefined)
+          ? normalizeDeepSeekReasoningEffort(data.reasoningEffort)
+          : nextExplicitEffort)
+        : null;
 
       res.status(200).json({
         success: true,
@@ -761,12 +881,11 @@ router.put(
           imageModel: currentImageModel ?? null,
           baseURL: data.baseURL,
           authMode: normalizeProviderAuthMode(data.authMode),
+          requestProtocol: nextRequestProtocol,
           isActive: data.isActive,
           reasoningEnabled: data.reasoningEnabled ?? true,
-          reasoningEffort: isDeepSeekThinkingModeProvider(provider, data.baseURL ?? undefined, data.model ?? undefined)
-            ? normalizeReasoningEffort(data.reasoningEffort)
-            : null,
-          supportsReasoningEffort: isDeepSeekThinkingModeProvider(provider, data.baseURL ?? undefined, data.model ?? undefined),
+          reasoningEffort: responseReasoningEffort,
+          supportsReasoningEffort,
           hiddenModels,
           concurrencyLimit: normalizeProviderLimit(data.concurrencyLimit),
           requestIntervalMs: normalizeProviderLimit(data.requestIntervalMs),
@@ -775,6 +894,7 @@ router.put(
           supportsImageGeneration: Boolean(currentImageModel),
         },
         message,
+        uiMessage: { key: messageKey },
       } satisfies ApiResponse<{
         provider: string;
         displayName: string | null;
@@ -782,6 +902,7 @@ router.put(
         imageModel: string | null;
         baseURL: string | null;
         authMode: ProviderAuthMode;
+        requestProtocol: ProviderRequestProtocol;
         isActive: boolean;
         reasoningEnabled: boolean;
         reasoningEffort: ReasoningEffort | null;
@@ -806,7 +927,7 @@ router.post(
     try {
       const { provider } = req.params as z.infer<typeof providerSchema>;
       if (!isBuiltInProvider(provider)) {
-        throw new AppError("自定义厂商暂不支持刷新余额。", 400);
+        throw new AppError("自定义厂商暂不支持刷新余额。", 400, { uiMessage: { key: "settingsPages:modelManagement.balanceUnsupported" } });
       }
       const keyConfig = await secretStore.getProvider(provider);
       const data = await providerBalanceService.getProviderBalance({
@@ -817,6 +938,7 @@ router.post(
         success: true,
         data,
         message: data.status === "available" ? "Refreshed provider balance." : data.message,
+        uiMessage: data.status === "available" ? { key: "settingsPages:modelManagement.balanceRefreshed" } : data.uiMessage,
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);
@@ -833,7 +955,7 @@ router.post(
       const keyConfig = await secretStore.getProvider(provider);
       const effectiveKey = normalizeOptionalText(keyConfig?.key) ?? getProviderEnvApiKey(provider);
       if (providerRequiresApiKey(provider) && !effectiveKey) {
-        throw new AppError("请先配置 API Key，再刷新模型列表。", 400);
+        throw new AppError("请先配置 API Key，再刷新模型列表。", 400, { uiMessage: { key: "settingsPages:modelManagement.modelListNeedsKey" } });
       }
       const hiddenModels = parseHiddenModels(keyConfig?.hiddenModels);
       const currentModel = normalizeOptionalText(keyConfig?.model)
@@ -844,7 +966,10 @@ router.post(
         effectiveKey,
         normalizeOptionalText(keyConfig?.baseURL) ?? getProviderEnvBaseUrl(provider),
         normalizeProviderAuthMode(keyConfig?.authMode),
-      );
+      ).catch((error: unknown) => {
+        const connectionError = describeOllamaConnectionError(provider, error);
+        throw connectionError ? new AppError(connectionError, 400) : error;
+      });
       const models = filterHiddenModels(availableModels, hiddenModels, currentModel);
       if (!isBuiltInProvider(provider) && keyConfig) {
         await secretStore.updateProvider(provider, {

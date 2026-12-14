@@ -31,6 +31,10 @@ export const DEFAULT_STYLE_REWRITE_SCOPE: StyleRewriteScope = "free";
 
 const NEEDS_REVIEW_TAG = "[需复核]";
 
+export const STYLE_REWRITE_WHOLE_CHAPTER_BUDGET = Object.freeze({
+  wholeChapterTouchedRatioMax: 0.45,
+  wholeChapterAddedRatioMax: 0.15,
+});
 const count = (text: string) => Array.from(text.replace(/\s/gu, "")).length;
 export const styleContentHash = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -109,8 +113,8 @@ export function guardStylePatches(input: {
   const deletionRatio = deletedCharacters / total;
   const lengthChangeRatio = (count(applied.content) - count(input.original)) / total;
   // Short pasted selections have a different denominator from full chapters.
-  const budgetValid = touchedRatio <= (total < 500 ? 1 : 0.3)
-    && addedCharacters / total <= (total < 500 ? 0.2 : 0.05)
+  const budgetValid = touchedRatio <= (total < 500 ? 1 : STYLE_REWRITE_WHOLE_CHAPTER_BUDGET.wholeChapterTouchedRatioMax)
+    && addedCharacters / total <= (total < 500 ? 0.2 : STYLE_REWRITE_WHOLE_CHAPTER_BUDGET.wholeChapterAddedRatioMax)
     && Math.abs(lengthChangeRatio) <= 0.3;
   const escalations = collectDeletionEscalations({
     patches: input.plan.patches,

@@ -14,6 +14,8 @@ before(async()=>{
   // Reuse the repository's existing DOM dependency; no real server, browser or AI call.
   const {JSDOM}=createRequire(new URL('../../site/package.json',import.meta.url))('jsdom');
   dom=new JSDOM('<div id="root"></div>',{url:'http://localhost/'});
+  Object.defineProperty(dom.window.navigator,'language',{configurable:true,value:'zh-CN'});
+  Object.defineProperty(dom.window.navigator,'languages',{configurable:true,value:['zh-CN']});
   for(const name of ['window','document','navigator','HTMLElement','HTMLInputElement','Element','Node','NodeFilter','Event','CustomEvent','MutationObserver','getComputedStyle','sessionStorage','localStorage']) {
     const descriptor=Object.getOwnPropertyDescriptor(globalThis,name);
     restore.push(()=>descriptor ? Object.defineProperty(globalThis,name,descriptor) : delete globalThis[name]);
@@ -150,7 +152,7 @@ export async function run(scenario) {
     const route='/lab/director/'+(scenario==='preview' ? 'preview' : 'book')+(scenario==='review' ? '?review=chapter_batch_closed' : scenario==='review-prose' ? '?review=chapter_task_sheet' : '');
     await act(async()=>root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[route]}><Routes><Route path='/lab/director/:novelId' element={<DirectorNovelPage/>}/></Routes></MemoryRouter></QueryClientProvider>));
     await flush();
-    if(scenario==='preview') return {hasEdit:document.body.textContent.includes('编辑正文'),requests};
+    if(scenario==='preview') return {hasEdit:document.body.textContent.includes('AI 审校修文') || document.body.textContent.includes('直接编辑'),requests};
     if(scenario==='review-prose') {
       const before=document.body.textContent;
       await click('查看最新正文（第 2 章）');
@@ -186,7 +188,7 @@ export async function run(scenario) {
       return {peerActions,drawerWhileFollowing,afterClosingDetails,directEditor,dialogCount,afterClosingEditor,afterNextFocus:heading()};
     }
     const before=document.querySelector('article').textContent;
-    await click('编辑正文');
+    await click(scenario==='review' ? '编辑正文' : 'AI 审校修文');
     const follow=[...document.querySelectorAll('input[type=checkbox]')].find(input=>input.parentElement.textContent.includes('跟随生成'));
     const pausedFollow=follow.disabled && follow.checked;
     const dialog=document.querySelector('[role=dialog]');

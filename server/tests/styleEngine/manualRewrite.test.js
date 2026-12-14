@@ -10,6 +10,10 @@ function fixture(violations, patch = {}, conservation = { status: 'preserved', r
   let checks = 0;
   const { StyleRewriteService } = loadRuntimeSource('../../styleEngine/StyleRewriteService.ts', {
     '@ai-novel/shared/types/styleEngine': shared,
+    '../../db/prisma': { prisma: {
+      character: { findMany: async () => [] },
+      chapter: { findUnique: async () => null },
+    } },
     '../../prompting/core/promptRunner': { runStructuredPrompt: async request => {
       requests.push(request);
       if (request.promptInput.originalContent !== undefined) {

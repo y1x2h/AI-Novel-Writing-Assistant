@@ -3,6 +3,7 @@ import type {
   ModelRouteConnectivityStatus,
   ModelRoutesResponse,
 } from "@/api/settings";
+import type { ReasoningEffort } from "@ai-novel/shared/types/llm";
 import type {
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
@@ -16,6 +17,7 @@ export interface RouteDraft {
   maxTokens: string;
   requestProtocol: ModelRouteRequestProtocol;
   structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort: ReasoningEffort | "";
 }
 
 export interface StructuredFallbackDraft extends RouteDraft {
@@ -34,6 +36,7 @@ export interface RouteSavePayload {
   maxTokens?: number | null;
   requestProtocol: ModelRouteRequestProtocol;
   structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort?: ReasoningEffort | null;
 }
 
 export function getProviderConfig(providerConfigs: APIKeyStatus[], provider: string) {
@@ -94,6 +97,7 @@ export function buildRouteSavePayload(taskType: ModelRouteTaskType, draft: Route
     maxTokens: parseMaxTokens(draft.maxTokens),
     requestProtocol: draft.requestProtocol,
     structuredResponseFormat: draft.structuredResponseFormat,
+    reasoningEffort: draft.reasoningEffort || null,
   };
 }
 
@@ -106,33 +110,8 @@ export function isSameRouteDraft(draft: RouteDraft, route: SavedModelRoute | und
     && parseTemperature(draft.temperature, 0.7) === route.temperature
     && parseMaxTokens(draft.maxTokens) === route.maxTokens
     && draft.requestProtocol === route.requestProtocol
-    && draft.structuredResponseFormat === route.structuredResponseFormat;
-}
-
-export function formatStructuredStatus(status: ModelRouteConnectivityStatus["structured"]): string {
-  if (!status) {
-    return "结构化诊断：未执行";
-  }
-  if (status.ok) {
-    return `结构化正常 · ${status.requestProtocol ?? "auto"} · ${status.strategy ?? "prompt_json"}${status.reasoningForcedOff ? " · 会关闭 thinking" : ""}`;
-  }
-  return `结构化异常 · ${status.errorCategory ?? "unknown"} · ${status.error ?? "未知错误"}`;
-}
-
-export function formatConnectivityStatus(status?: ModelRouteConnectivityStatus | null): string {
-  if (!status) {
-    return "尚未检测生效路由。";
-  }
-  const parts: string[] = [];
-  if (status.plain) {
-    parts.push(
-      status.plain.ok
-        ? `普通连通正常${status.plain.latency != null ? ` · ${status.plain.latency}ms` : ""}`
-        : `普通连通失败 · ${status.plain.error ?? "未知错误"}`,
-    );
-  }
-  parts.push(formatStructuredStatus(status.structured));
-  return `${status.provider} / ${status.model} · ${parts.join(" · ")}`;
+    && draft.structuredResponseFormat === route.structuredResponseFormat
+    && (draft.reasoningEffort || null) === (route.reasoningEffort ?? null);
 }
 
 export function resolveConnectivityState(
@@ -153,3 +132,5 @@ export function resolveConnectivityState(
   }
   return "idle";
 }
+
+export {formatStructuredStatus,formatConnectivityStatus} from "./models/routes/index.ts";

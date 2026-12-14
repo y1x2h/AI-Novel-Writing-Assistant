@@ -1,7 +1,8 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { Dispatch, SetStateAction } from "react";
 import { Bot, Image, KeyRound, Link2, SlidersHorizontal } from "lucide-react";
 import type { APIKeyStatus } from "@/api/settings";
-import type { ProviderAuthMode } from "@ai-novel/shared/types/llm";
+import type { ProviderAuthMode, ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
 import SearchableSelect from "@/components/common/SearchableSelect";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -15,6 +16,7 @@ export interface ProviderFormState {
   imageModel: string;
   baseURL: string;
   authMode: ProviderAuthMode;
+  requestProtocol: ProviderRequestProtocol;
   concurrencyLimit: string;
   requestIntervalMs: string;
 }
@@ -66,24 +68,27 @@ export default function ProviderConfigDialog({
   deleteDisabled,
   deleteLabel,
 }: ProviderConfigDialogProps) {
-  const primaryModelLabel = isCreatingCustomProvider ? "默认模型（可选）" : isCustomDialog ? "默认模型" : "模型名称";
+  const { t } = useUiTranslation("settingsPages");
+  const primaryModelLabel = t(isCreatingCustomProvider ? "completion.defaultModelOptional" : isCustomDialog ? "completion.defaultModel" : "completion.modelName");
   const canSelectListedModels = selectableModels.length > 0;
   const freeModels = editingConfig?.freeModels ?? [];
   const imageModelOptions = editingConfig?.imageModels ?? [];
   const canSelectImageModels = imageModelOptions.length > 0;
+  const supportsProtocolSelection = isCustomDialog
+    || (editingConfig?.provider !== "anthropic" && editingConfig?.provider !== "ollama");
   const modelGuidance = editingConfig?.provider === "deepseek"
-    ? "推荐使用 DeepSeek Flash，兼顾中文长篇质量与响应速度；也可以选择其他可用模型。"
+    ? t("completion.deepseekTip")
     : isCreatingCustomProvider
-      ? "获取模型列表后会自动填入第一个可用模型；接口不返回列表时，可以手动填写。"
+      ? t("completion.customModelTip")
       : editingConfig?.kind === "custom" && !canSelectListedModels
-        ? "可点击厂商卡片的“刷新模型”获取列表，也可以手动填写默认模型。"
-        : "如果列表里没有目标模型，可以手动输入。";
+        ? t("completion.refreshModelTip")
+        : t("completion.manualModelTip");
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <AppDialogContent
         className="max-w-lg"
-        title={isCreatingCustomProvider ? "新增自定义厂商" : isCustomDialog ? "编辑自定义厂商" : "配置模型厂商"}
+        title={isCreatingCustomProvider ? uiI18n.t("addCustomProvider", {ns: "settingsPages"}) : isCustomDialog ? uiI18n.t("editCustomProvider", {ns: "settingsPages"}) : uiI18n.t("configureModelProvider", {ns: "settingsPages"})}
         footer={(
           <>
             <Button className="w-full sm:w-auto" onClick={onSubmit} disabled={submitDisabled}>
@@ -95,9 +100,7 @@ export default function ProviderConfigDialog({
               className="w-full sm:w-auto"
               onClick={onTest}
               disabled={testDisabled}
-            >
-              测试连接
-            </Button>
+            >{uiI18n.t("testConnection", {ns: "settingsPages"})}</Button>
 
             {editingConfig?.kind === "custom" ? (
               <Button
@@ -116,19 +119,17 @@ export default function ProviderConfigDialog({
         <div className="space-y-5">
           {isCustomDialog ? (
             <div className="space-y-1">
-              <div className="text-xs text-muted-foreground">厂商名称</div>
+              <div className="text-xs text-muted-foreground">{uiI18n.t("providerName", {ns: "settingsPages"})}</div>
               <Input
                 value={form.displayName}
-                placeholder="例如：我的模型网关"
+                placeholder={uiI18n.t("providerNamePlaceholder", {ns: "settingsPages"})}
                 onChange={(event) => setForm((prev) => ({ ...prev, displayName: event.target.value }))}
               />
             </div>
           ) : null}
 
           {(isCustomDialog || editingConfig?.requiresApiKey === false) ? (
-            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              API Key 可以留空；填写 API 地址后可获取模型列表，系统会选择一个默认模型。
-            </div>
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{uiI18n.t("theApiKeyIsOptionalEnterAnApiUrl", {ns: "settingsPages"})}</div>
           ) : null}
 
           <div className="space-y-1.5">
@@ -136,7 +137,7 @@ export default function ProviderConfigDialog({
             <Input
               type="password"
               value={form.key}
-              placeholder={editingConfig?.isConfigured ? "留空则沿用保存的 API Key" : "输入 API Key"}
+              placeholder={editingConfig?.isConfigured ? uiI18n.t("leaveBlankToKeepTheSavedApiKey", {ns: "settingsPages"}) : uiI18n.t("enterApiKey", {ns: "settingsPages"})}
               onChange={(event) => {
                 setForm((prev) => ({ ...prev, key: event.target.value }));
                 if (isCreatingCustomProvider) {
@@ -148,7 +149,7 @@ export default function ProviderConfigDialog({
 
           {isCustomDialog ? (
             <div className="space-y-1">
-              <div className="text-xs font-medium text-muted-foreground">鉴权方式</div>
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("authenticationMethod", {ns: "settingsPages"})}</div>
               <SearchableSelect
                 value={form.authMode}
                 onValueChange={(value) => setForm((prev) => ({
@@ -158,18 +159,16 @@ export default function ProviderConfigDialog({
                 options={[
                   { value: "bearer", label: "Authorization: Bearer" },
                   { value: "x-api-key", label: "x-api-key" },
-                  { value: "none", label: "无需鉴权" },
+                  { value: "none", label: t("completion.noAuthentication") },
                 ]}
-                placeholder="选择鉴权方式"
+                placeholder={uiI18n.t("selectAuthenticationMethod", {ns: "settingsPages"})}
               />
-              <div className="text-xs text-muted-foreground">
-                按第三方接口文档选择；大多数 OpenAI 兼容接口使用 Authorization: Bearer。
-              </div>
+              <div className="text-xs text-muted-foreground">{uiI18n.t("followYourProviderSApiDocumentationMostOpenaiCompatible", {ns: "settingsPages"})}</div>
             </div>
           ) : null}
 
           <div className="space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Link2 className="h-3.5 w-3.5" /> API 地址</div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Link2 className="h-3.5 w-3.5" /> {(" " + uiI18n.t("apiUrl", {ns: "settingsPages"}))}</div>
             <Input
               value={form.baseURL}
               placeholder={editingConfig?.defaultBaseURL ?? "https://api.example.com/v1"}
@@ -186,10 +185,29 @@ export default function ProviderConfigDialog({
             />
             <div className="text-xs text-muted-foreground">
               {isCreatingCustomProvider
-                ? "填写 OpenAI 兼容 API 地址，通常以 /v1 结尾；本地 Ollama 常见地址是 http://127.0.0.1:11434/v1。"
-                : "留空会使用默认地址；本地 Ollama 常见地址是 http://127.0.0.1:11434/v1。"}
+                ? uiI18n.t("enterAnOpenaiCompatibleApiUrlUsuallyEndingIn", {ns: "settingsPages"})
+                : uiI18n.t("leaveBlankToUseTheDefaultUrlACommon", {ns: "settingsPages"})}
             </div>
           </div>
+
+          {supportsProtocolSelection ? (
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("requestProtocol", {ns: "settingsPages"})}</div>
+              <SearchableSelect
+                value={form.requestProtocol}
+                onValueChange={(value) => setForm((prev) => ({
+                  ...prev,
+                  requestProtocol: value as ProviderRequestProtocol,
+                }))}
+                options={[
+                  { value: "openai_compatible", label: t("requestProtocolOpenaiCompatibleOption") },
+                  { value: "openai_responses", label: t("requestProtocolOpenaiResponsesOption") },
+                ]}
+                placeholder={uiI18n.t("requestProtocol", {ns: "settingsPages"})}
+              />
+              <div className="text-xs text-muted-foreground">{t("requestProtocolHelp")}</div>
+            </div>
+          ) : null}
 
           {isCreatingCustomProvider ? (
             <div className="space-y-2">
@@ -200,7 +218,7 @@ export default function ProviderConfigDialog({
                 onClick={onPreviewModels}
                 disabled={isPreviewingModels || !form.baseURL.trim()}
               >
-                {isPreviewingModels ? "获取中..." : "获取模型列表"}
+                {isPreviewingModels ? uiI18n.t("fetching", {ns: "settingsPages"}) : uiI18n.t("fetchModelList", {ns: "settingsPages"})}
               </Button>
               {previewModelsResult ? (
                 <div className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -212,7 +230,7 @@ export default function ProviderConfigDialog({
 
           {canSelectListedModels ? (
             <div className="space-y-1">
-              <div className="text-xs text-muted-foreground">可用模型</div>
+              <div className="text-xs text-muted-foreground">{uiI18n.t("availableModels", {ns: "settingsPages"})}</div>
               <SearchableSelect
                 value={form.model}
                 onValueChange={(value) => setForm((prev) => ({ ...prev, model: value }))}
@@ -220,9 +238,9 @@ export default function ProviderConfigDialog({
                   value: model,
                   tag: freeModels.includes(model) ? "免费" : undefined,
                 }))}
-                placeholder="选择模型"
-                searchPlaceholder="搜索模型"
-                emptyText="没有可用模型"
+                placeholder={uiI18n.t("selectModel", {ns: "settingsPages"})}
+                searchPlaceholder={t("routesSearchModels")}
+                emptyText={uiI18n.t("noModelsAvailableEmpty", {ns: "settingsPages"})}
               />
             </div>
           ) : null}
@@ -233,16 +251,14 @@ export default function ProviderConfigDialog({
           </div>
           <Input
             value={form.model}
-            placeholder="也可以直接手动输入模型名"
+            placeholder={uiI18n.t("youCanAlsoEnterAModelNameDirectly", {ns: "settingsPages"})}
             onChange={(event) => setForm((prev) => ({ ...prev, model: event.target.value }))}
           />
 
           <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
             <div className="space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Image className="h-3.5 w-3.5" /> 图像模型（可选）</div>
-              <div className="text-xs text-muted-foreground">
-                填写后，角色形象图生成可以选择这个厂商；留空则只用于文本模型。
-              </div>
+              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Image className="h-3.5 w-3.5" /> {(" " + uiI18n.t("imageModelOptional", {ns: "settingsPages"}))}</div>
+              <div className="text-xs text-muted-foreground">{uiI18n.t("setAnImageModelToUseThisProviderFor", {ns: "settingsPages"})}</div>
             </div>
             {canSelectImageModels ? (
               <div className="space-y-1">
@@ -250,24 +266,22 @@ export default function ProviderConfigDialog({
                   value={form.imageModel}
                   onValueChange={(value) => setForm((prev) => ({ ...prev, imageModel: value }))}
                   options={imageModelOptions.map((model) => ({ value: model }))}
-                  placeholder="选择图像模型"
-                  searchPlaceholder="搜索图像模型"
-                  emptyText="没有可用的图像模型"
+                  placeholder={uiI18n.t("selectImageModel", {ns: "settingsPages"})}
+                  searchPlaceholder={t("completion.searchImageModels")}
+                  emptyText={uiI18n.t("noImageModelsAvailable", {ns: "settingsPages"})}
                 />
               </div>
             ) : null}
             <Input
               value={form.imageModel}
-              placeholder={editingConfig?.defaultImageModel ?? "输入图像模型名"}
+              placeholder={editingConfig?.defaultImageModel ?? uiI18n.t("enterImageModelName", {ns: "settingsPages"})}
               onChange={(event) => setForm((prev) => ({ ...prev, imageModel: event.target.value }))}
             />
-            <div className="text-xs text-muted-foreground">
-              图片生成会调用这个厂商的 OpenAI 兼容图像接口。
-            </div>
+            <div className="text-xs text-muted-foreground">{uiI18n.t("imageGenerationUsesThisProviderSOpenaiCompatibleImage", {ns: "settingsPages"})}</div>
           </div>
 
           <div className="rounded-xl border border-dashed bg-muted/10 p-4">
-            <div className="mb-3 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><SlidersHorizontal className="h-3.5 w-3.5" /> 请求限制</div>
+            <div className="mb-3 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><SlidersHorizontal className="h-3.5 w-3.5" /> {(" " + uiI18n.t("requestLimits", {ns: "settingsPages"}))}</div>
             <ProviderRequestLimitFields
               concurrencyLimit={form.concurrencyLimit}
               requestIntervalMs={form.requestIntervalMs}

@@ -234,7 +234,7 @@ export class NovelChapterEditorService {
         constraintsText: buildConstraintsText(input.constraints),
       } satisfies ChapterEditorRewriteCandidatesPromptInput,
       options: {
-        provider: input.provider ?? "deepseek",
+        provider: input.provider,
         model: input.model,
         temperature: input.temperature ?? 0.45,
       },
@@ -396,7 +396,7 @@ export class NovelChapterEditorService {
         macroContextSummary: buildMacroContextSummary(context.macroContext),
       } satisfies ChapterEditorContinuationPromptInput,
       options: {
-        provider: input.provider ?? "deepseek",
+        provider: input.provider,
         model: input.model,
         temperature: input.temperature ?? 0.55,
       },
@@ -468,7 +468,7 @@ export class NovelChapterEditorService {
         mustKeepConstraints: macroContext.mustKeepConstraints,
       } satisfies ChapterEditorUserIntentPromptInput,
       options: {
-        provider: input.provider ?? "deepseek",
+        provider: input.provider,
         model: input.model,
         temperature: 0.2,
       },

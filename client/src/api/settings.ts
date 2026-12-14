@@ -1,11 +1,16 @@
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import type {
   DirectorAutoApprovalPreferenceSettings,
 } from "@ai-novel/shared/types/autoDirectorApproval";
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
 import type {DirectorChapterBudgetSettings} from "@ai-novel/shared/types/director/chapterBudget";
 
-import type { LLMProvider, ProviderAuthMode, ReasoningEffort } from "@ai-novel/shared/types/llm";
+import type {
+  LLMProvider,
+  ProviderAuthMode,
+  ProviderRequestProtocol,
+  ReasoningEffort,
+} from "@ai-novel/shared/types/llm";
 import type {
   ModelRouteConfig,
   ModelRouteRequestProtocol,
@@ -13,6 +18,14 @@ import type {
   ModelRouteTaskType,
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "./client";
+
+export async function getModelProxySettings() {
+  return (await apiClient.get<ApiResponse<{ proxyUrl: string }>>("/settings/model-proxy")).data;
+}
+
+export async function saveModelProxySettings(proxyUrl: string) {
+  return (await apiClient.put<ApiResponse<{ proxyUrl: string }>>("/settings/model-proxy", { proxyUrl })).data;
+}
 
 export async function getDirectorChapterBudgetSettings() {
   return (await apiClient.get<ApiResponse<DirectorChapterBudgetSettings>>("/settings/auto-director/chapter-budget")).data;
@@ -33,6 +46,7 @@ export interface APIKeyStatus {
   currentImageModel: string | null;
   currentBaseURL: string;
   currentAuthMode: ProviderAuthMode;
+  requestProtocol: ProviderRequestProtocol;
   models: string[];
   freeModels: string[];
   imageModels: string[];
@@ -69,7 +83,9 @@ export interface ProviderBalanceStatus {
   grantedBalance: number | null;
   fetchedAt: string;
   message: string;
+  uiMessage?: UiMessage;
   error: string | null;
+  errorUiMessage?: UiMessage;
 }
 
 export interface RagProviderStatus {
@@ -144,6 +160,7 @@ export interface LLMSelectionSettings {
 }
 
 export interface ModelRoutesResponse {
+  useProviderDefaultOutputLimit: boolean;
   taskTypes: ModelRouteTaskType[];
   routes: Array<{
     taskType: string;
@@ -153,6 +170,7 @@ export interface ModelRoutesResponse {
     maxTokens: number | null;
     requestProtocol: ModelRouteRequestProtocol;
     structuredResponseFormat: ModelRouteStructuredResponseFormat;
+    reasoningEffort?: ReasoningEffort | null;
   }>;
 }
 
@@ -380,9 +398,10 @@ export async function saveAPIKeySetting(
     imageModel?: string;
     baseURL?: string;
     authMode?: ProviderAuthMode;
+    requestProtocol?: ProviderRequestProtocol;
     isActive?: boolean;
     reasoningEnabled?: boolean;
-    reasoningEffort?: ReasoningEffort;
+    reasoningEffort?: ReasoningEffort | null;
     hiddenModels?: string[];
     concurrencyLimit?: number;
     requestIntervalMs?: number;
@@ -395,6 +414,7 @@ export async function saveAPIKeySetting(
       model: string | null;
       imageModel: string | null;
       baseURL: string | null;
+      requestProtocol: ProviderRequestProtocol;
       isActive: boolean;
       reasoningEnabled: boolean;
       reasoningEffort: ReasoningEffort | null;
@@ -417,9 +437,10 @@ export async function createCustomProvider(payload: {
   imageModel?: string;
   baseURL: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ProviderRequestProtocol;
   isActive?: boolean;
   reasoningEnabled?: boolean;
-  reasoningEffort?: ReasoningEffort;
+  reasoningEffort?: ReasoningEffort | null;
   concurrencyLimit?: number;
   requestIntervalMs?: number;
 }) {
@@ -430,6 +451,7 @@ export async function createCustomProvider(payload: {
       model: string | null;
       imageModel: string | null;
       baseURL: string | null;
+      requestProtocol: ProviderRequestProtocol;
       isActive: boolean;
       reasoningEnabled: boolean;
       reasoningEffort: ReasoningEffort | null;
@@ -482,6 +504,13 @@ export async function getLLMProviders() {
 
 export async function getModelRoutes() {
   const { data } = await apiClient.get<ApiResponse<ModelRoutesResponse>>("/llm/model-routes");
+  return data;
+}
+
+export async function saveProviderDefaultOutputLimit(useProviderDefaultOutputLimit: boolean) {
+  const { data } = await apiClient.put<ApiResponse<Pick<ModelRoutesResponse, "useProviderDefaultOutputLimit">>>(
+    "/llm/model-routes/output-limit", { useProviderDefaultOutputLimit },
+  );
   return data;
 }
 
@@ -577,6 +606,8 @@ export async function testLLMConnection(payload: {
   model?: string;
   baseURL?: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ModelRouteRequestProtocol;
+  reasoningEffort?: ReasoningEffort | null;
   probeMode?: "plain" | "structured" | "both";
 }) {
   const { data } = await apiClient.post<

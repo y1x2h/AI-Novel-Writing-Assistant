@@ -64,7 +64,9 @@ function createPipelineHarness({
     },
     "../chapterPatchRepairService": { ChapterPatchRepairFailedError: class extends Error {} },
     "./selection/ChapterRepairCandidateSelection": selectionModule,
-    "./repair/ChapterRepairEligibility": loadRuntimeSource("repair/ChapterRepairEligibility.ts", {}),
+    "./repair/ChapterRepairEligibility": loadRuntimeSource("repair/ChapterRepairEligibility.ts", {
+      "@ai-novel/shared/types/creativeCarryoverContract": require("../../../shared/dist/types/creativeCarryoverContract.js"),
+    }),
     "./proseQuality": loadRuntimeSource("proseQuality/ProseQualityDetector.ts", {
       "@ai-novel/shared/types/styleEngine": require("../../../shared/dist/types/styleEngine.js"),
     }),

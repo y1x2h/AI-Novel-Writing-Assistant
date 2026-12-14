@@ -105,6 +105,12 @@ strategy -> critique(high) -> revise strategy -> critique -> skeleton
 
 ## Story Macro Dependency
 
+### 参考创作的规划依据
+
+分卷策略、卷骨架和节拍表直接读取小说中已采用的参考创作承接合同。共用的格式化函数保留题材锚点、主线骨架、冲突与回报节奏，供各卷持续引用同一套承诺。开书文本里的参考摘要只服务于开书上下文。
+
+章纲、路线窗口和章节细化按全书章号读取开篇方向。卷内节奏段的序号从本卷开始计算，组装整卷拆章提示时须换算为全书章号，明确的路线窗口章槽直接使用槽位章号。第 4 章起仍可参考钩子、冲突和回报节奏。缺少有效合同的作品照常规划，续写原作沿用既有约束。
+
 卷战略最应该消费的上游是故事宏观规划：主线卖点、长期对立、推进回路、成长路径、关键兑现点和不可破坏约束。
 
 当前 Prompt Context Policy 中 `macro_constraints` 仍是 preferred block，因为历史项目可能缺少故事宏观规划。规则是：
@@ -233,6 +239,18 @@ V2 的整卷拆章步骤将同一通知写入本次 Run 的 `chapter_list_progre
 - 边际放行通过 `VolumeGenerateOptions.onChapterTitleDiversityDebt` 回调上抛，导演拆章步骤把它转成 StepResult 质量债务（code `CHAPTER_TITLE_DIVERSITY`，action `continue_with_warning`），进入既有质量债务仓储；保存后的标题仍可被 `getChapterTitleDiversityIssue` 检出，标题提醒与快速修复入口照常工作。
 - 提示词口径必须与校验数字一致：「X的Y / X中的Y / 在X中Y」最多约三成（10 章最多 3 个）、任一单一骨架不超过一半、相邻同骨架最多连续 3 章。不要在提示词里混用两套数字。
 - 不要把边际带宽放宽到半数及以上：占比过半意味着整批标题的句法多样性已经塌陷，必须重写而不是记账。
+
+### 章节标题润色（可选槽位与手动精修）
+
+`novel.volume.chapter_title_repair` 仍保持只读并专责兜底修补 `severe` 句式失衡；针对作者希望自定义章节标题风格、或在拆章后进一步打磨平淡章名的诉求（Issue #409），系统独立新增可编辑槽位资产 `novel.volume.chapter_title_polish@v1`：
+
+- **可编辑槽位**：在提示词工作台开放 `chapterTitle.polishStyle`（标题风格与吸睛要求）与 `chapterTitle.avoidPatterns`（避坑与禁用套路），支持全局或单书覆盖，中英文自动切换默认规则。
+- **AI 自主判断**：由模型按每章既定摘要输出 `needsPolish`，已有张力与区分度的章名原样保留，仅润色平淡或重复章名；严禁在服务层用硬编码关键词表覆盖模型决定。
+- **默认关闭与非阻断**：`polishChapterTitles` 在对话开书与 V2 导演台启动项均默认关闭（不额外增加默认模型调用）；开启后同时覆盖整卷拆章与 JIT 章节路线窗口，仅润色本次新生成的未写章名，若润色调用失败则记录警告并回退原章名，绝不阻断自动导演。
+- **手动触发保护边界**：卷规划工作台提供「润色未写章名 / 润色本段未写章名」手动入口（`POST /api/novels/:id/volumes/:volumeId/polish-chapter-titles`），执行以下并发与一致性契约：
+  - LLM 润色调用前记录基线 `activeVersionId` 及目标章节的 `title` / `summary`，仅对未写正文的章节发起模型请求。
+  - 模型返回后进入单次卷工作区事务重读最新激活版本与 `Chapter` 行：若激活版本已切换（`version_switched`），整批放弃落盘并原样保留新激活版本；逐章校验若目标章在等待期间已写入正文（`drafted_concurrently`）、标题已改动（`modified_concurrently`）或摘要已改动（`summary_modified_concurrently`），跳过该章并记入 `skippedOrders`，不覆盖其他章节的并发编辑。
+  - 仅在有实际生效补丁时，于同一事务内同步更新卷工作区与未写正文的 `Chapter.title`（任一步失败整事务回滚，避免大纲与正文标题分裂）；前端结合 `polishedCount` 与 `skippedOrders` 区分全部完成、部分跳过、全部跳过和无需改动，并在存在跳过时刷新工作区状态。
 
 ### Auto-Director Readiness Projection
 

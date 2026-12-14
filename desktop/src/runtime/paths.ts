@@ -14,6 +14,8 @@ export interface DesktopRuntimeConfig {
   appVersion: string;
   isPortable: boolean;
   updateChannel: string;
+  uiLocale?: "zh-CN" | "en";
+  uiFontSize?: import("./locale").DesktopUiFontSize;
 }
 
 function resolvePortableDesktopAppDataDir(): string | null {

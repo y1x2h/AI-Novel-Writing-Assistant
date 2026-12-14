@@ -1,7 +1,8 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { formatModelError } from "@ai-novel/shared/errors";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
-import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderAuthMode, ReasoningEffort } from "@ai-novel/shared/types/llm";
 import type {
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
@@ -14,6 +15,9 @@ import {
   toStructuredOutputStrategy,
 } from "./modelRouter";
 import { invokeStructuredLlmDetailed, summarizeStructuredOutputFailure } from "./structuredInvoke";
+import { describeOllamaConnectionError } from "../platform/llm/diagnostics/ollamaConnection";
+import { withRequiredLlmOutputLimit } from "../platform/llm/execution";
+import { getProviderRequestProtocol } from "../services/settings/ProviderProtocolSettingsService";
 import { toText } from "../services/novel/novelP0Utils";
 import {
   resolveStructuredOutputProfile,
@@ -60,14 +64,55 @@ export interface ModelRouteConnectivityStatus extends LLMConnectivityStatus {
   taskType: ModelRouteTaskType;
 }
 
-function toErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message.trim();
+export function formatConnectivityDiagnosticHint(
+  error: unknown,
+  requestProtocol?: ModelRouteRequestProtocol | null,
+  reasoningEffort?: ReasoningEffort | null,
+): string | null {
+  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const status = typeof error === "object" && error !== null && "status" in error
+    ? Number((error as { status?: unknown }).status)
+    : null;
+  const lower = raw.toLowerCase();
+
+  if (
+    requestProtocol === "openai_responses"
+    && (
+      status === 404
+      || /404\b|not found|unknown url|\/responses\b.*not supported|invalid url/i.test(lower)
+    )
+  ) {
+    return "当前接口地址似乎不支持 Responses API（/v1/responses）。建议将请求协议切回「OpenAI 兼容（Chat Completions）」，或确认基础地址填写到 /v1。";
   }
-  return "连接测试失败。";
+
+  if (
+    reasoningEffort
+    && (
+      /reasoning[._]?effort|unsupported.*effort|invalid.*reasoning|unknown parameter.*reasoning/i.test(lower)
+      || (status === 400 && /reasoning|effort/i.test(lower))
+    )
+  ) {
+    return `当前模型或中转不支持思考强度参数（${reasoningEffort}）。建议调整为其他档位，或将思考强度设为「默认不传」。`;
+  }
+
+  return null;
+}
+
+function toErrorMessage(
+  error: unknown,
+  requestProtocol?: ModelRouteRequestProtocol | null,
+  reasoningEffort?: ReasoningEffort | null,
+): string {
+  const hint = formatConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort);
+  const explanation = formatModelError(error);
+  const base = explanation || (error instanceof Error && error.message.trim() ? error.message.trim() : "连接测试失败。");
+  return hint ? `${hint}（原始错误：${base}）` : base;
 }
 
 function getProtocolCandidates(preferred?: ModelRouteRequestProtocol): ModelRouteRequestProtocol[] {
+  if (preferred === "openai_responses") {
+    return ["openai_responses"];
+  }
   if (preferred === "openai_compatible" || preferred === "anthropic") {
     return [preferred, preferred === "anthropic" ? "openai_compatible" : "anthropic"];
   }
@@ -107,6 +152,7 @@ async function testPlainConnection(input: {
   baseURL?: string;
   authMode?: ProviderAuthMode;
   requestProtocol?: ModelRouteRequestProtocol;
+  reasoningEffort?: ReasoningEffort | null;
 }): Promise<LLMConnectivityStatus> {
   try {
     const resolved = await resolveLLMClientOptions(input.provider, {
@@ -117,6 +163,7 @@ async function testPlainConnection(input: {
       temperature: 0.1,
       maxTokens: 16,
       requestProtocol: input.requestProtocol,
+      ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
     });
     const llm = await getLLM(input.provider, {
       apiKey: input.apiKey,
@@ -126,6 +173,7 @@ async function testPlainConnection(input: {
       temperature: 0.1,
       maxTokens: 16,
       requestProtocol: resolved.requestProtocol,
+      ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
     });
     const start = Date.now();
     const stream = await llm.stream([new HumanMessage("请只回复 ok")]);
@@ -154,7 +202,8 @@ async function testPlainConnection(input: {
     const plain = {
       ok: false,
       latency: null,
-      error: toErrorMessage(error),
+      error: describeOllamaConnectionError(input.provider, error)
+        ?? toErrorMessage(error, input.requestProtocol, input.reasoningEffort),
       requestProtocol: input.requestProtocol ?? null,
     };
     return {
@@ -178,6 +227,7 @@ async function testStructuredConnection(input: {
   authMode?: ProviderAuthMode;
   requestProtocol?: ModelRouteRequestProtocol;
   structuredResponseFormat?: ModelRouteStructuredResponseFormat;
+  reasoningEffort?: ReasoningEffort | null;
 }): Promise<LLMConnectivityStatus> {
   try {
     const resolved = await resolveLLMClientOptions(input.provider, {
@@ -188,6 +238,7 @@ async function testStructuredConnection(input: {
       temperature: 0.2,
       maxTokens: 256,
       requestProtocol: input.requestProtocol,
+      ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
       structuredStrategy: toStructuredOutputStrategy(input.structuredResponseFormat ?? "auto") ?? undefined,
       executionMode: "plain",
     });
@@ -202,6 +253,7 @@ async function testStructuredConnection(input: {
       maxTokens: 256,
       taskType: "planner",
       requestProtocol: resolved.requestProtocol,
+      ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
       structuredStrategy: toStructuredOutputStrategy(input.structuredResponseFormat ?? "auto") ?? undefined,
       label: "llm.connectivity.structured_probe",
       schema: STRUCTURED_PROBE_SCHEMA,
@@ -244,7 +296,8 @@ async function testStructuredConnection(input: {
     const structured: StructuredConnectivityProbeStatus = {
       ok: false,
       latency: null,
-      error: toErrorMessage(error),
+      error: describeOllamaConnectionError(input.provider, error)
+        ?? toErrorMessage(error, input.requestProtocol, input.reasoningEffort),
       requestProtocol: input.requestProtocol ?? null,
       strategy: null,
       reasoningForcedOff: false,
@@ -303,20 +356,26 @@ async function testConnection(input: {
   probeMode?: ConnectivityProbeMode;
   requestProtocol?: ModelRouteRequestProtocol;
   structuredResponseFormat?: ModelRouteStructuredResponseFormat;
+  reasoningEffort?: ReasoningEffort | null;
 }): Promise<LLMConnectivityStatus> {
   const probeMode = input.probeMode ?? "both";
   let plain: LLMConnectivityStatus | null = null;
   let structured: LLMConnectivityStatus | null = null;
+  const effectivePreferred = input.requestProtocol && input.requestProtocol !== "auto"
+    ? input.requestProtocol
+    : (await getProviderRequestProtocol(input.provider).catch(() => undefined)) ?? input.requestProtocol;
+  const protocolCandidates = getProtocolCandidates(effectivePreferred);
   if (probeMode === "plain" || probeMode === "both") {
-    for (const requestProtocol of getProtocolCandidates(input.requestProtocol)) {
-      plain = await testPlainConnection({ ...input, requestProtocol });
+    for (const requestProtocol of protocolCandidates) {
+      const result = await withRequiredLlmOutputLimit(() => testPlainConnection({ ...input, requestProtocol }));
+      if (!plain || result.ok) plain = result;
       if (plain.ok) {
         break;
       }
     }
   }
   if (probeMode === "structured" || probeMode === "both") {
-    for (const requestProtocol of getProtocolCandidates(input.requestProtocol)) {
+    for (const requestProtocol of protocolCandidates) {
       for (const structuredResponseFormat of getStructuredFormatCandidates({
         provider: input.provider,
         model: input.model,
@@ -324,7 +383,8 @@ async function testConnection(input: {
         requestProtocol,
         preferred: input.structuredResponseFormat,
       })) {
-        structured = await testStructuredConnection({ ...input, requestProtocol, structuredResponseFormat });
+        const result = await withRequiredLlmOutputLimit(() => testStructuredConnection({ ...input, requestProtocol, structuredResponseFormat }));
+        if (!structured || result.ok) structured = result;
         if (structured.ok) {
           break;
         }
@@ -367,6 +427,7 @@ async function testModelRoutes(taskTypes: readonly ModelRouteTaskType[] = MODEL_
       route.model,
       route.requestProtocol,
       route.structuredResponseFormat,
+      route.reasoningEffort ?? "",
     ].join("::");
     if (!dedupedChecks.has(key)) {
       dedupedChecks.set(key, testConnection({
@@ -374,6 +435,7 @@ async function testModelRoutes(taskTypes: readonly ModelRouteTaskType[] = MODEL_
         model: route.model,
         requestProtocol: route.requestProtocol,
         structuredResponseFormat: route.structuredResponseFormat,
+        reasoningEffort: route.reasoningEffort ?? undefined,
         probeMode: "both",
       }));
     }
@@ -385,6 +447,7 @@ async function testModelRoutes(taskTypes: readonly ModelRouteTaskType[] = MODEL_
       route.model,
       route.requestProtocol,
       route.structuredResponseFormat,
+      route.reasoningEffort ?? "",
     ].join("::");
     const result = await dedupedChecks.get(key)!;
     const effectiveProtocol = result.structured?.requestProtocol ?? result.plain?.requestProtocol ?? route.requestProtocol;

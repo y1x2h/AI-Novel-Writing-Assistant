@@ -5,6 +5,7 @@ import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import { resolveCapability, storedCapability, type StructuredMode } from "./compatibility";
 import { getProviderDefaultBaseUrl, isBuiltInProvider } from "./providers";
 import { isDeepSeekThinkingModeProvider, supportsGlmReasoningToggle } from "./reasoning";
+import { describeProviderDefaultTruncation } from "../platform/llm/diagnostics/structuredEvidence";
 
 export type StructuredExecutionMode = "plain" | "structured";
 export type StructuredOutputStrategy = "json_schema" | "json_object" | "tool_calling" | "prompt_json";
@@ -173,6 +174,14 @@ function resolveBuiltinStructuredOutputProfile(input: {
     return buildProfile({
       family: "anthropic",
       preferredStructuredStrategy: "prompt_json",
+    });
+  }
+  if (input.requestProtocol === "openai_responses") {
+    return buildProfile({
+      family: "openai_responses",
+      nativeJsonSchema: true,
+      nativeJsonObject: true,
+      preferredStructuredStrategy: "json_schema",
     });
   }
   if (usesOfficialEndpoint("gemini", GEMINI_HOST_PATTERN)) {
@@ -418,6 +427,7 @@ export function classifyStructuredOutputFailure(input: {
 
   if (
     haystack.includes("response_format")
+    || haystack.includes("text.format")
     || haystack.includes("json_schema")
     || haystack.includes("json_object")
     || haystack.includes("unsupported response format")
@@ -521,10 +531,14 @@ export class StructuredOutputError extends Error {
   }
 }
 
-export function describeStructuredResponseFailure(reason: StructuredFailureReason | "model_unavailable"): {
+export function describeStructuredResponseFailure(reason: StructuredFailureReason | "model_unavailable", response?: StructuredResponseEvidence): {
   category: StructuredOutputErrorCategory;
   message: string;
 } {
+  const providerMessage = describeProviderDefaultTruncation(response);
+  if (providerMessage && (reason === "reasoning_budget_exhausted" || reason === "output_budget_exhausted")) {
+    return { category: reason, message: providerMessage };
+  }
   switch (reason) {
     case "empty_response":
       return {

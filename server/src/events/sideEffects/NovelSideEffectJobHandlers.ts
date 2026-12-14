@@ -1,3 +1,4 @@
+import {characterRenameBoundary} from "../../modules/novel/characters/renaming";
 import { manualChapterSyncService, type ManualChapterSyncPayload } from "../../services/novel/chapterEditor/synchronization";
 import type { NovelSideEffectJob } from "@prisma/client";
 import { getSharedNovelServices } from "../../services/novel/application/sharedNovelServices";
@@ -5,7 +6,7 @@ import { characterDynamicsService } from "../../services/novel/dynamics/Characte
 import { payoffLedgerSyncService } from "../../services/payoff/PayoffLedgerSyncService";
 import { prisma } from "../../db/prisma";
 import { chapterTimelineFinalizationService } from "../../services/novel/runtime/ChapterTimelineFinalizationService";
-import { buildTimelineContentHash, TimelineContentVersionError } from "../../modules/timeline";
+import { buildTimelineContentHash, readOwnedManualTimelineRefresh, TimelineContentVersionError } from "../../modules/timeline";
 import {directorV2CharacterEnrichmentService} from "../../services/novel/characterPrep/deferred";
 import { finishNovelDeletion } from "../../services/novel/lifecycle";
 import {
@@ -46,6 +47,7 @@ export class NovelSideEffectJobHandlers {
   ) {}
 
   async execute(job: NovelSideEffectJob): Promise<void | {deferUntil: Date}> {
+    if (job.novelId && await characterRenameBoundary(prisma, job.novelId)) return {deferUntil: new Date(Date.now() + 5_000)};
     switch (job.jobType) {
       case "novel.deletedFiles": {
         await finishNovelDeletion(parsePayload(job));
@@ -73,10 +75,14 @@ export class NovelSideEffectJobHandlers {
           where: { id: payload.chapterId, novelId: payload.novelId }, select: { content: true },
         });
         if (!chapter || buildTimelineContentHash(chapter.content ?? "") !== payload.contentHash) return;
+        const refresh = await readOwnedManualTimelineRefresh(prisma,
+          { id: payload.chapterId, novelId: payload.novelId, content: chapter.content }, job.idempotencyKey);
+        if (!refresh) return;
         try {
           const result = await chapterTimelineFinalizationService.finalizeCurrentContent({
             novelId: payload.novelId, chapterId: payload.chapterId,
             content: chapter.content ?? "", sourceStage: "manual_chapter_save",
+            manualRefreshMetadata: refresh.metadataJson,
           });
           if (!result.checkpointWritten) return { deferUntil: new Date(Date.now() + 5_000) };
         } catch (error) {
