@@ -22,6 +22,25 @@ Phase 5 后，`ChapterRuntimeCoordinator` 只保留稳定门面和 3 个公开�
 - 共享 Schema 子模块只允许包含 Zod 合同和推导类型。跨域 `chapterRuntimePackageSchema` 继续留在门面中负责装配，避免子模块反向依赖门面形成初始化循环。
 - `ChapterRepairStreamRuntime` 仍是修复流实现边界，暂不在 Phase 5 拆分；门面只继续委托它。
 
+## 上游阶段化管线与本地单文件的取舍
+
+### 背景
+
+上游 v0.9.x 把单章生产拆成 `runtime/pipeline/` 的阶段化实现（`stageRegistry`、`stageRunner`、`builtinStages`、`routeProfiles`），按 stage 顺序执行草稿、验收、修复与资产同步。本地维护版本在 `runtime/chapterRuntimePipeline.ts` 中另有不可放弃的生产能力：修复熔断（`repairCircuitBreaker`）、严重表达回归拦截（`detectNewSevereProseFindings`）、修复可用性判定（`shouldAttemptAutomaticRepair`）和质量债归因（`QualityDebtAttribution.repeatedUnresolvedCodes`）。阶段化实现没有等价能力。
+
+### 当前规则
+
+- 实际执行入口仍是 `runtime/chapterRuntimePipeline.ts` 的 `runPipelineChapterWithRuntime`。合并上游时整体保留该文件，不把执行切换到 `runtime/pipeline/`。
+- `runtime/pipeline/` 目录保留为已编译但未被调用的模块。它必须持续通过 TypeScript 编译，避免下次合并产生大面积冲突；但不得在此之上继续扩展生产行为。
+- `runtime/pipeline/builtinStages.ts` 的 `qualityDebtAttribution` 需要显式补 `repeatedUnresolvedCodes: []`，因为阶段化路线不执行修复熔断，该字段语义为"未触发熔断"。
+- `server/tests/novelProduction/sourceHarness.cjs` 与 `chapterRuntimePipeline.test.js` 断言单文件实现的行为（例如修复未在保存草稿时传 `expectedContentHash`）。合并时若上游测试期望阶段化行为，以本地实现为准调整测试，不得反向改回单文件实现去迁就测试。
+- 若未来要启用阶段化管线，必须先在其中补齐熔断、严重表达回归与质量债归因能力，再整链路切换，不能只替换入口。
+
+### 失败模式
+
+- 出现两套管线同时被调用，或 `ChapterPipelineRuntimeAdapter` 在不同路径分别走单文件与阶段化实现，说明生产链重新分叉。
+- 为通过上游测试而删除 `repairCircuitBreaker`、`detectNewSevereProseFindings` 接线，说明熔断与表达回归保护被静默移除。
+
 ## 修复的无改动结果
 
 “计划合法”与“正文发生变化”是两个独立结论。补丁服务先校验并规范化计划；只有 `strategy=patch_first`、`requiresFullRewrite=false`、`patches` 为空且没有非空 `escalationReason`，才能返回 `noChange` 和模型的 summary。非空补丁的未命中、歧义、重叠、无效替换，以及要求整章重写或保护检查拦截，仍属于失败；不得通过放宽 `success=false && failures=[]` 掩盖真实错误。
