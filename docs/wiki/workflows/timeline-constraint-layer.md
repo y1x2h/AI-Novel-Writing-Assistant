@@ -31,6 +31,17 @@
 - 主章节接收热路径以 acceptance 为准。Timeline 抽取如果由独立入口启用，仍应按同章同正文 content hash 幂等执行。
 - 长弧钩子被正文部分回应时，应标记为已处理或已触达，而不是继续按下一章必须解决的硬阻断处理。
 
+## 故事时间确定性算术
+
+章节之间的故事时间间隔不交给模型心算。抽取阶段只要求模型给出两个**结构化时间点**，间隔由服务端确定性计算，避免每章各写一个天数后无人复核。
+
+- 契约：`shared/types/timeline.ts` 的 `storyTimePointSchema` / `storyTimeIntervalSchema` / `storyTimeIntervalReceiptSchema`。时间点只有两种互斥刻度：周刻度 `{clock,week,weekday}`（周一为 1）或月刻度 `{clock,dayOfMonth}`，可带 `minuteOfDay`。
+- 计算：`server/src/modules/timeline/domain/storyTimeArithmetic.ts` 的 `computeStoryInterval()` 只做本地算术，返回 `story_interval` 回执（`scale`、`precision`、`direction`、`elapsedMinutes`、`elapsedDays`、`elapsedCalendarDays`、`magnitude`、`exactWholeWeeks`）。
+- 校验：两端 `clock` 必须非空且完全一致，否则 `STORY_INTERVAL_CLOCK_MISMATCH`；两端刻度必须相同，同样报 `CLOCK_MISMATCH`；两端精度必须一致（都知道具体时刻都填 `minuteOfDay`），否则 `STORY_INTERVAL_PRECISION_MISMATCH`；字段非法报 `STORY_INTERVAL_INVALID`。「未知时间」不等于午夜。
+- 锚点解析：`resolveChapterStoryTime()` 以时间线上下文的上一章故事日为起点，用回执的 `elapsedCalendarDays` 推导本章故事日。声明值与推导值不一致时改用推导值，并标记 `corrected`；没有可用起点故事日或没有结构化区间时保留模型声明，不编造日期。
+- 问题透出：推导不一致、时间倒退、区间不可复核都会生成 `time_arithmetic_mismatch` 警告，写进 `TimelineCheckReport`，在章节洞察的时间线面板可见；警告不改判 `failed`，不阻断正文保存。
+- 接线：时间线抽取 prompt `novel.timeline.extractor@v2` 输出 `timeAnchor.interval`；章节手动定稿、章节资产同步、生产内核抽取三条定稿链都在检测前调用同一解析函数，并把回执写进稳定定稿 checkpoint 的 `storyTimeReceipt`。
+
 ## 失败模式
 
 - 第 N 章提前写出第 N+M 章才应发生的事件：先检查章节边界、protected secrets、事实账本和读者体验合同是否进入 writer；独立 Timeline 诊断启用时，再检查 checker 是否输出 `future_event_leak`。
@@ -38,10 +49,12 @@
 - 角色状态回滚：检查上一轮 `occurred` 事件的 `stateChanges` 是否记录了 confirmed 状态。
 - 检测失败但后续章节继续引用污染事件：检查失败章是否错误提交了 `occurred` timeline。
 - 时间线检测长期 warning：检查 extractor prompt 是否无法抽取章节时间锚点，或章节计划本身缺少时间标签。
+- 时间线面板出现 `time_arithmetic_mismatch`：先看正文里的相对时间表述。声明日期被更正说明模型写错了天数，按提示复核；提示时间倒退且本书不是回忆或插叙时，应调整本章或上一章的时间表述。区间为空或精度不一致时，抽取只会保留 label，不会生成故事日期。
 
 ## 相关模块
 
 - `server/src/modules/timeline/`
+- `server/src/modules/timeline/domain/storyTimeArithmetic.ts`
 - `server/src/services/novel/runtime/GenerationContextAssembler.ts`
 - `server/src/services/novel/runtime/ChapterRuntimeCoordinator.ts`
 - `server/src/prompting/prompts/novel/chapterWriter.prompts.ts`

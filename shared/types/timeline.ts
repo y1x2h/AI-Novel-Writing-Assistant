@@ -111,6 +111,48 @@ export const timelineStateChangeSchema = z.object({
   certainty: z.enum(["confirmed", "likely", "rumored", "hidden"]),
 });
 
+/**
+ * 故事时间点只表达“同一时间原点上的哪一个时刻”，不承担事实认定。
+ * clock 是可被原文支撑的时间原点；两端必须一致才能比较。
+ */
+export const storyTimeWeekPointSchema = z.object({
+  clock: z.string().trim().min(1),
+  week: z.number().int().min(1).max(10000),
+  weekday: z.number().int().min(1).max(7),
+  minuteOfDay: z.number().int().min(0).max(1439).optional(),
+});
+
+export const storyTimeMonthPointSchema = z.object({
+  clock: z.string().trim().min(1),
+  dayOfMonth: z.number().int().min(1).max(31),
+  minuteOfDay: z.number().int().min(0).max(1439).optional(),
+});
+
+export const storyTimePointSchema = z.union([storyTimeWeekPointSchema, storyTimeMonthPointSchema]);
+
+export const storyTimeIntervalSchema = z.object({
+  start: storyTimePointSchema,
+  end: storyTimePointSchema,
+});
+
+export const storyTimeIntervalReceiptSchema = z.object({
+  kind: z.literal("story_interval"),
+  scale: z.enum(["week", "month"]),
+  clock: z.string(),
+  precision: z.enum(["days", "minutes"]),
+  direction: z.union([z.literal(-1), z.literal(0), z.literal(1)]),
+  elapsedMinutes: z.number().int(),
+  elapsedDays: z.number(),
+  elapsedCalendarDays: z.number().int(),
+  magnitude: z.object({
+    weeks: z.number().int(),
+    days: z.number().int(),
+    hours: z.number().int(),
+    minutes: z.number().int(),
+  }),
+  exactWholeWeeks: z.boolean(),
+});
+
 export const storyTimelineEventSchema = z.object({
   id: z.string(),
   novelId: z.string(),
@@ -294,6 +336,7 @@ export const timelineIssueTypeSchema = z.enum([
   "missing_planned_event",
   "forbidden_event_occurred",
   "unclear_time_anchor",
+  "time_arithmetic_mismatch",
 ]);
 
 export const timelineIssueSeveritySchema = z.enum([
@@ -340,6 +383,11 @@ export type TimelineHookPriority = z.infer<typeof timelineHookPrioritySchema>;
 export type TimelineHookDraft = z.infer<typeof timelineHookDraftSchema>;
 export type TimelineStateTargetType = z.infer<typeof timelineStateTargetTypeSchema>;
 export type TimelineStateChange = z.infer<typeof timelineStateChangeSchema>;
+export type StoryTimeWeekPoint = z.infer<typeof storyTimeWeekPointSchema>;
+export type StoryTimeMonthPoint = z.infer<typeof storyTimeMonthPointSchema>;
+export type StoryTimePoint = z.infer<typeof storyTimePointSchema>;
+export type StoryTimeInterval = z.infer<typeof storyTimeIntervalSchema>;
+export type StoryTimeIntervalReceipt = z.infer<typeof storyTimeIntervalReceiptSchema>;
 export type StoryTimelineEvent = z.infer<typeof storyTimelineEventSchema>;
 export type ChapterTimeAnchor = z.infer<typeof chapterTimeAnchorSchema>;
 export type TimelineHook = z.infer<typeof timelineHookSchema>;

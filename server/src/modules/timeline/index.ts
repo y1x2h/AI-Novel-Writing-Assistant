@@ -10,3 +10,4 @@ export { queueManualChapterTimeline, readManualTimelineRefresh, readOwnedManualT
 export { buildTimelineContentHash, TimelineContentVersionError, supersedeChapterTimeline, withCurrentTimelineContent } from "./persistence/chapterVersion";
 export { TimelineFinalizationStore } from "./persistence/TimelineFinalizationStore";
 export * from "./domain/finalizationPolicy";
+export * from "./domain/storyTimeArithmetic";

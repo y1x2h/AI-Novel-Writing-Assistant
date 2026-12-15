@@ -2,6 +2,7 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
   extractedTimelineEventSchema,
+  storyTimeIntervalSchema,
   timelineHookDraftSchema,
   timelineStateChangeSchema,
 } from "@ai-novel/shared/types/timeline";
@@ -187,6 +188,36 @@ function normalizeTimelineEvent(value: unknown): unknown {
   };
 }
 
+function normalizeStoryTimePoint(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return value;
+  }
+  const record = value as Record<string, unknown>;
+  const point: Record<string, unknown> = {
+    clock: readString(record, ["clock", "timeOrigin", "origin"]) ?? "",
+  };
+  for (const key of ["week", "weekday", "dayOfMonth", "minuteOfDay"] as const) {
+    const parsed = coerceOptionalInt(record[key]);
+    if (typeof parsed === "number") {
+      point[key] = parsed;
+    }
+  }
+  return point;
+}
+
+function normalizeStoryTimeInterval(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const interval = {
+    start: normalizeStoryTimePoint(record.start),
+    end: normalizeStoryTimePoint(record.end),
+  };
+  // 保留 null 与缺省的区别：null 表示模型给了时间点但无法解析，后续需要提示复核。
+  return storyTimeIntervalSchema.safeParse(interval).success ? interval : null;
+}
+
 function normalizeTimelineExtractorOutput(value: unknown): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return value;
@@ -201,6 +232,7 @@ function normalizeTimelineExtractorOutput(value: unknown): unknown {
     timeAnchor = {
       ...anchorRecord,
       storyDayIndex: coerceOptionalInt(anchorRecord.storyDayIndex),
+      interval: normalizeStoryTimeInterval(anchorRecord.interval),
     };
   }
   return {
@@ -218,6 +250,7 @@ export const timelineExtractorOutputSchema = z.preprocess(normalizeTimelineExtra
   timeAnchor: z.object({
     storyDayIndex: z.number().int().nullable().optional(),
     label: z.string().nullable().optional(),
+    interval: storyTimeIntervalSchema.nullable().optional(),
   }).nullable().optional(),
   addressedHookIds: z.array(z.string()).max(12).default([]),
   resolvedHookIds: z.array(z.string()).max(12).default([]),
@@ -233,7 +266,7 @@ export const timelineExtractorPrompt: PromptAsset<
   TimelineExtractorOutput
 > = {
   id: "novel.timeline.extractor",
-  version: "v1",
+  version: "v2",
   cacheBoundary: { messageIndex: 0, contentBlockIndex: 0 },
   taskType: "review",
   mode: "structured",
@@ -251,8 +284,12 @@ export const timelineExtractorPrompt: PromptAsset<
     note: "stateChanges.before / stateChanges.after 表示可读状态值，必须输出 JSON 字符串；差评值、评分、倒计时、数量等数值也写成 \"19\"、\"5\" 这类字符串。",
     example: {
       timeAnchor: {
-        storyDayIndex: 1,
+        storyDayIndex: 2,
         label: "第2章",
+        interval: {
+          start: { clock: "自第1章清晨起", week: 1, weekday: 1 },
+          end: { clock: "自第1章清晨起", week: 1, weekday: 2 },
+        },
       },
       addressedHookIds: ["hook-id-from-context"],
       resolvedHookIds: [],
@@ -320,6 +357,11 @@ export const timelineExtractorPrompt: PromptAsset<
       "12. stateChanges.targetType 只能使用 character、location、faction、relationship、item、world；不要输出中文类型名。",
       "13. possibleHooks 和 hooks 必须是对象数组，每个对象必须包含 title、description、priority、resolveMode、blocking；不能输出字符串数组。",
       "14. hook.priority 只能使用 low、medium、high、critical。",
+      "15. 只要本章故事时间相对上一章推进、停留同一天或回溯，都要用 timeAnchor.interval 给出上一章时间点 start 与本章时间点 end，不要自行换算天数差，系统会用同一套确定性算法复算间隔。",
+      "16. interval 两端必须共用同一个 clock：它是可被原文支撑的时间原点（例如“自第二章离开雾港起”），不能为空，也不能两端不同。",
+      "17. interval 两端必须使用同一时间刻度：周刻度 {clock,week,weekday}（weekday 周一为 1），或月刻度 {clock,dayOfMonth}，不能混用。",
+      "18. interval 两端的时间精度必须一致：都知道具体时刻就都填 minuteOfDay（0-1439），都不知道就都不填；未知时间不等于午夜。",
+      "19. 找不到同一时间原点或统一精度时省略 interval，只输出取到的 label；不要编造时间点，也不要因为省略 interval 而放弃 label。",
     ].join("\n")),
     new HumanMessage([
       `小说：${input.novelTitle}`,

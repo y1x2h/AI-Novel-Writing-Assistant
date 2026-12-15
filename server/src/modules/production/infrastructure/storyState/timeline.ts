@@ -2,6 +2,7 @@ import { z } from "zod";
 import { timelineCheckResultSchema, extractedTimelineEventSchema, timelineHookDraftSchema } from "@ai-novel/shared/types/timeline";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { TimelineExtractorService, TimelineExtractorServiceInput, TimelineCheckerService } from "../../../timeline";
+import { resolveChapterStoryTime } from "../../../timeline";
 import { canonicalProductionJson, checkContextBudget, cloneProductionData, type ProductionJson } from "../../common";
 import { hashProductionContent, InvalidProductionRequestError, ProductionSnapshotConflictError } from "../../application";
 import type { PreparedChapter } from "../stages";
@@ -56,12 +57,16 @@ export function createTimelineArtifactPorts(deps: TimelineArtifactDependencies):
         const extracted = await deps.extractor.extractFromChapter(request);
         const extractedEvents = deps.extractor.normalizeEvents(extracted);
         const extractedHooks = deps.extractor.normalizeHooks(extracted);
+        const storyTime = extracted.timeAnchor
+          ? resolveChapterStoryTime({ previous: request.timelineContext.currentTime ?? null, claimed: extracted.timeAnchor })
+          : null;
         const result = deps.checker.checkChapter({ novelId: request.novelId, chapterId: request.chapterId, chapterIndex: request.chapterIndex,
-          extractedEvents, timelineContext: request.timelineContext, chapterContent: request.chapterContent });
+          extractedEvents, timelineContext: request.timelineContext, chapterContent: request.chapterContent, storyTime });
         if (fingerprint(request, await deps.describePrompt(request)) !== prepared.inputFingerprint) throw new ProductionSnapshotConflictError();
         return wire(timelineArtifactOutputSchema.parse({ contentHash: context.contentHash, timelineGate: { result, extractedEvents, extractedHooks,
           addressedHookIds: extracted.addressedHookIds, resolvedHookIds: extracted.resolvedHookIds,
-          timeAnchor: extracted.timeAnchor, extractorSucceeded: true, timelineContext: request.timelineContext } }));
+          timeAnchor: storyTime ? { storyDayIndex: storyTime.storyDayIndex, label: storyTime.label } : null,
+          extractorSucceeded: true, timelineContext: request.timelineContext } }));
       },
       validate: value => wire(timelineArtifactOutputSchema.parse(value)),
     },

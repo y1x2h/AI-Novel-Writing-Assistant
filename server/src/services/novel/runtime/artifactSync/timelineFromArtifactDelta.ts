@@ -5,6 +5,7 @@ import {
   timelineContextService,
   timelineExtractorService,
   timelinePromptAdapter,
+  resolveChapterStoryTime,
 } from "../../../../modules/timeline";
 import type { TimelineExtractorOutput } from "../../../../prompting/prompts/novel/timelineExtractor.prompts";
 import {
@@ -61,6 +62,12 @@ export async function buildTimelineGateFromArtifactDelta(input: {
 
   const extractedEvents = timelineExtractorService.normalizeEvents(input.timelineDelta);
   const extractedHooks = timelineExtractorService.normalizeHooks(input.timelineDelta);
+  const storyTime = input.timelineDelta.timeAnchor
+    ? resolveChapterStoryTime({
+        previous: timelineContext.currentTime ?? null,
+        claimed: input.timelineDelta.timeAnchor,
+      })
+    : null;
   const result = timelineCheckerService.checkChapter({
     novelId: input.novelId,
     chapterId: input.chapterId,
@@ -68,6 +75,7 @@ export async function buildTimelineGateFromArtifactDelta(input: {
     extractedEvents,
     timelineContext,
     chapterContent: input.content,
+    storyTime,
   });
   await storyTimelineService.saveCheckReport({
     novelId: input.novelId,
@@ -80,7 +88,10 @@ export async function buildTimelineGateFromArtifactDelta(input: {
     result,
     extractedEvents,
     extractedHooks,
-    timeAnchor: input.timelineDelta.timeAnchor ?? null,
+    timeAnchor: storyTime
+      ? { storyDayIndex: storyTime.storyDayIndex, label: storyTime.label }
+      : null,
+    storyTimeReceipt: storyTime?.receipt ?? null,
     addressedHookIds: input.timelineDelta.addressedHookIds ?? [],
     resolvedHookIds: input.timelineDelta.resolvedHookIds ?? [],
     extractorSucceeded: true,

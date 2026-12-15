@@ -295,7 +295,7 @@ export const novelExamples: Record<string, unknown> = {
     currentGoal: "〈当前目标〉",
   },
   "novel.chapter.summary@v1": { novelTitle: "〈书名〉", chapterOrder: 1, chapterTitle: "〈章节名〉", content: "〈内容〉" },
-  "novel.timeline.extractor@v1": {
+  "novel.timeline.extractor@v2": {
     novelTitle: "〈书名〉",
     chapterOrder: 1,
     chapterTitle: "〈章节名〉",

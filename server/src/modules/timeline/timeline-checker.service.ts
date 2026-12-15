@@ -6,6 +6,7 @@ import type {
   TimelineIssueSeverity,
 } from "@ai-novel/shared/types/timeline";
 import { defaultTimelinePolicy, type TimelinePolicy } from "./timeline-policy";
+import type { ResolvedChapterStoryTime } from "./domain/storyTimeArithmetic";
 
 function normalize(value: string | null | undefined): string {
   return (value ?? "")
@@ -114,6 +115,7 @@ export class TimelineCheckerService {
     extractedEvents: ExtractedTimelineEvent[];
     timelineContext: TimelineContextForChapter;
     chapterContent: string;
+    storyTime?: ResolvedChapterStoryTime | null;
   }): TimelineCheckResult {
     const issues: TimelineIssue[] = [];
     issues.push(...this.checkFutureEventLeak(input));
@@ -124,7 +126,23 @@ export class TimelineCheckerService {
     issues.push(...this.checkMissingPlannedEvents(input));
     issues.push(...this.checkForbiddenEvents(input));
     issues.push(...this.checkUnclearTimeAnchor(input));
+    issues.push(...this.checkStoryTimeArithmetic(input.storyTime));
     return buildResult(issues);
+  }
+
+  private checkStoryTimeArithmetic(storyTime: ResolvedChapterStoryTime | null | undefined): TimelineIssue[] {
+    if (!storyTime?.issue) {
+      return [];
+    }
+    return [{
+      type: "time_arithmetic_mismatch",
+      severity: storyTime.issue.severity,
+      message: storyTime.issue.message,
+      evidence: storyTime.issue.evidence,
+      suggestedFix: storyTime.issue.suggestedFix,
+      relatedEventIds: [],
+      relatedHookIds: [],
+    }];
   }
 
   private checkFutureEventLeak(input: {

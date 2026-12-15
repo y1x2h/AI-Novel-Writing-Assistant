@@ -1,6 +1,7 @@
 import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import type {
   ExtractedTimelineEvent,
+  StoryTimeIntervalReceipt,
   TimelineCheckResult,
   TimelineContextForChapter,
   TimelineHookDraft,
@@ -11,6 +12,7 @@ import {
   timelineCheckerService,
   timelineContextService,
   timelineExtractorService,
+  resolveChapterStoryTime,
   buildTimelineContentHash as hashContent,
   TimelineContentVersionError,
   TimelineFinalizationStore,
@@ -27,6 +29,7 @@ export interface ChapterTimelineGateResult {
   extractedEvents: ExtractedTimelineEvent[];
   extractedHooks: TimelineHookDraft[];
   timeAnchor?: { storyDayIndex?: number | null; label?: string | null } | null;
+  storyTimeReceipt?: StoryTimeIntervalReceipt | null;
   addressedHookIds: string[];
   resolvedHookIds: string[];
   extractorSucceeded: boolean;
@@ -322,6 +325,7 @@ export class ChapterTimelineFinalizationService {
             eventCount: gate.extractedEvents.length,
             hookCount: gate.extractedHooks.length,
             anchorFallbackUsed: !gate.timeAnchor,
+            storyTimeReceipt: gate.storyTimeReceipt ?? null,
             qualityDebt: Boolean(input.qualityDebt),
           },
         },
@@ -433,6 +437,12 @@ export class ChapterTimelineFinalizationService {
       });
       const extractedEvents = timelineExtractorService.normalizeEvents(extracted);
       const extractedHooks = timelineExtractorService.normalizeHooks(extracted);
+      const storyTime = extracted.timeAnchor
+        ? resolveChapterStoryTime({
+            previous: input.timelineContext.currentTime ?? null,
+            claimed: extracted.timeAnchor,
+          })
+        : null;
       const result = timelineCheckerService.checkChapter({
         novelId: input.novelId,
         chapterId: input.chapterId,
@@ -440,6 +450,7 @@ export class ChapterTimelineFinalizationService {
         extractedEvents,
         timelineContext: input.timelineContext,
         chapterContent: input.content,
+        storyTime,
       });
       await storyTimelineService.saveCheckReport({
         novelId: input.novelId,
@@ -451,7 +462,10 @@ export class ChapterTimelineFinalizationService {
         result,
         extractedEvents,
         extractedHooks,
-        timeAnchor: extracted.timeAnchor ?? null,
+        timeAnchor: storyTime
+          ? { storyDayIndex: storyTime.storyDayIndex, label: storyTime.label }
+          : null,
+        storyTimeReceipt: storyTime?.receipt ?? null,
         addressedHookIds: extracted.addressedHookIds ?? [],
         resolvedHookIds: extracted.resolvedHookIds ?? [],
         extractorSucceeded: true,
