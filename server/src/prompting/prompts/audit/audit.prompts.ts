@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { PromptAsset } from "../../core/promptTypes";
 import { renderSelectedContextBlocks } from "../../core/renderContextBlocks";
 import { fullAuditOutputSchema, lightAuditOutputSchema } from "../../../services/audit/auditSchemas";
+import { assertReviewIssueEvidence } from "../../../services/audit/reviewIssueEvidence";
 import { NOVEL_PROMPT_BUDGETS } from "../novel/promptBudgetProfiles";
 
 const AUDIT_CHAPTER_EXAMPLE = {
@@ -18,6 +19,9 @@ const AUDIT_CHAPTER_EXAMPLE = {
     {
       severity: "medium",
       category: "pacing",
+      disposition: "advisory",
+      quote: "他先解释了处境，又把刚才的对话复述了一遍。",
+      ruleBasis: "prose_quality",
       evidence: "中段连续两段都在解释处境，但没有新增推进。",
       fixSuggestion: "压缩第二段解释，把信息并入动作或对话里。",
     },
@@ -74,7 +78,7 @@ export interface AuditChapterPromptInput {
 
 export const auditChapterLightPrompt: PromptAsset<AuditChapterPromptInput, z.infer<typeof lightAuditOutputSchema>> = {
   id: "audit.chapter.light",
-  version: "v1",
+  version: "v2",
   taskType: "light_review",
   mode: "structured",
   language: "zh",
@@ -144,6 +148,8 @@ export const auditChapterLightPrompt: PromptAsset<AuditChapterPromptInput, z.inf
       "3. issues 报告要求：" + reportStyle,
       "4. continueRecommendation 只能是 continue、suggest_repair、full_audit。",
       "5. shouldRunFullAudit 只有在确实需要完整重审校时才设为 true。",
+      "6. 轻审校的 issues.disposition 只能是 advisory 或 observation，不要输出 blocking；是否阻塞只由 continueRecommendation 决定。",
+      "7. 给出 quote 时必须是正文里逐字存在的原文片段，不要概括复述。",
     ].join("\n")),
     new HumanMessage([
       `小说：${input.novelTitle}`,
@@ -168,7 +174,7 @@ export const auditChapterLightPrompt: PromptAsset<AuditChapterPromptInput, z.inf
 
 export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<typeof fullAuditOutputSchema>> = {
   id: "audit.chapter.full",
-  version: "v2",
+  version: "v3",
   taskType: "critical_review",
   mode: "structured",
   language: "zh",
@@ -230,7 +236,7 @@ export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<ty
   ],
   structuredOutputHint: {
     example: AUDIT_CHAPTER_EXAMPLE,
-    note: "severity 只能是 low/medium/high/critical；issues.category 只能是 coherence/repetition/pacing/voice/engagement/logic，不要输出 plot、character 或中文分类名。",
+    note: "severity 只能是 low/medium/high/critical；issues.category 只能是 coherence/repetition/pacing/voice/engagement/logic，不要输出 plot、character 或中文分类名。issues.disposition 只能是 blocking/advisory/observation；blocking 与 advisory 必须同时给出逐字摘录的 quote 与 ruleBasis，ruleBasis 只能是 chapter_mission/structure_obligation/world_rule/reader_experience/prose_quality/continuity/author_taste。",
   },
   outputSchema: fullAuditOutputSchema,
   render: (input, context) => {
@@ -248,6 +254,14 @@ export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<ty
       "1. 顶层 issues.category 只能是 coherence、repetition、pacing、voice、engagement、logic。",
       "2. 不要输出 plot、character、中文分类名或任何自定义类别。",
       "3. auditReports.auditType 只能使用 continuity、character、plot、mode_fit。",
+      "4. 顶层 issues.disposition 只能是 blocking、advisory、observation：blocking=必须改，advisory=建议改，observation=仅提示作者判断。",
+      "5. 顶层 issues.ruleBasis 只能是 chapter_mission、structure_obligation、world_rule、reader_experience、prose_quality、continuity、author_taste。",
+      "",
+      "三分类与双证据：",
+      "1. blocking 只用于客观矛盾、硬性义务缺口或无法发布的缺陷；普通口味差异、可选优化一律用 advisory 或 observation。",
+      "2. blocking 与 advisory 必须同时给出 quote 和 ruleBasis：quote 是正文里逐字存在的 8-60 字原文摘录，不是概括，也不要用省略号拼接不相邻的句子；ruleBasis 是这条判断依据的章节任务、结构义务、世界规则、读者体验、文风基线或连续性事实。",
+      "3. 依据只是作者口味偏好时，ruleBasis 写 author_taste，并且只能是 advisory 或 observation，不得标成 blocking。",
+      "4. quote 必须能在正文中逐字找到；找不到就说明这不是正文证据，请改用 observation 或放弃该问题。",
       "",
       "审校原则：",
       "1. 只根据给定正文和上下文判断，不得脑补未提供的剧情、设定或作者意图。",
@@ -282,8 +296,12 @@ export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<ty
       "检索补充：",
       input.ragContext || "none",
       "",
-      "输出提醒：顶层 issues.category 只能使用 coherence/repetition/pacing/voice/engagement/logic。",
+      "输出提醒：顶层 issues.category 只能使用 coherence/repetition/pacing/voice/engagement/logic；blocking 必须给出正文里逐字存在的 quote 与客观 ruleBasis。",
     ].join("\n")),
   ];
+  },
+  postValidate: (output, input) => {
+    assertReviewIssueEvidence(output.issues ?? [], input.content);
+    return output;
   },
 };

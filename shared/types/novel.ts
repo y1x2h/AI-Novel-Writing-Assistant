@@ -623,11 +623,31 @@ export interface QualityScore {
   overall: number;
 }
 
+/**
+ * 审稿问题的处置分类：blocking 必须改，advisory 建议改，observation 只作提示。
+ * 分类与 severity 分开，避免「高分但必须改」和「低分但只是口味差异」被混为一谈。
+ */
+export type ReviewIssueDisposition = "blocking" | "advisory" | "observation";
+
+/** 审稿问题的规则依据，作为原文引用之外的第二重证据。 */
+export type ReviewIssueRuleBasis =
+  | "chapter_mission"
+  | "structure_obligation"
+  | "world_rule"
+  | "reader_experience"
+  | "prose_quality"
+  | "continuity"
+  | "author_taste";
+
 export interface ReviewIssue {
   severity: "low" | "medium" | "high" | "critical";
   category: "coherence" | "repetition" | "pacing" | "voice" | "engagement" | "logic";
   evidence: string;
   fixSuggestion: string;
+  disposition?: ReviewIssueDisposition;
+  /** 正文原文摘录，用于系统校验问题确实指向正文里存在的文字。 */
+  quote?: string;
+  ruleBasis?: ReviewIssueRuleBasis;
 }
 
 export interface CharacterState {

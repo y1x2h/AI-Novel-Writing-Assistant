@@ -58,6 +58,8 @@ export default {
   "writingStyle": "Writing style",
   "engagement": "Engagement",
   "recentReviewIssues": "Recent review issues",
+  "issueBlocking": "Must fix",
+  "issueAdvisory": "Suggested",
   "noRecentReviewIssues": "No recent review issues.",
   "detailedReviewIssues": "Detailed review issues",
   "noDetailedReviewIssues": "No detailed review issues.",

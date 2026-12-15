@@ -344,8 +344,8 @@ export const novelExamples: Record<string, unknown> = {
     afterParagraphs: ["〈修改后段落〉"],
     macroContextSummary: "〈宏观设定摘要〉",
   },
-  "novel.review.chapter@v3": { novelTitle: "〈书名〉", chapterTitle: "〈章节名〉", content: "〈内容〉", ragContext: "〈检索材料〉" },
-  "novel.review.repair@v5": {
+  "novel.review.chapter@v4": { novelTitle: "〈书名〉", chapterTitle: "〈章节名〉", content: "〈内容〉", ragContext: "〈检索材料〉" },
+  "novel.review.repair@v6": {
     novelTitle: "〈书名〉",
     bibleContent: "〈全书设定集〉",
     chapterTitle: "〈章节名〉",

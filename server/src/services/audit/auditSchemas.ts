@@ -21,6 +21,59 @@ function normalizeReviewIssueCategory(value: unknown): unknown {
   return normalized;
 }
 
+const REVIEW_ISSUE_DISPOSITION_ALIASES: Record<string, ReviewIssue["disposition"]> = {
+  blocking: "blocking",
+  must_fix: "blocking",
+  required: "blocking",
+  advisory: "advisory",
+  should_fix: "advisory",
+  suggested: "advisory",
+  suggestion: "advisory",
+  observation: "observation",
+  note: "observation",
+  info: "observation",
+  optional: "observation",
+};
+
+const REVIEW_ISSUE_RULE_BASIS_ALIASES: Record<string, ReviewIssue["ruleBasis"]> = {
+  chapter_mission: "chapter_mission",
+  mission: "chapter_mission",
+  structure_obligation: "structure_obligation",
+  obligation: "structure_obligation",
+  world_rule: "world_rule",
+  world: "world_rule",
+  reader_experience: "reader_experience",
+  reader: "reader_experience",
+  prose_quality: "prose_quality",
+  prose: "prose_quality",
+  style: "prose_quality",
+  continuity: "continuity",
+  consistency: "continuity",
+  author_taste: "author_taste",
+  taste: "author_taste",
+  preference: "author_taste",
+};
+
+function normalizeReviewIssueDisposition(value: unknown): unknown {
+  if (typeof value !== "string") {
+    return value;
+  }
+  const key = value.trim().toLowerCase().replace(/[\s-]+/gu, "_");
+  return REVIEW_ISSUE_DISPOSITION_ALIASES[key] ?? key;
+}
+
+function normalizeReviewIssueRuleBasis(value: unknown): unknown {
+  if (typeof value !== "string") {
+    return value;
+  }
+  const key = value.trim().toLowerCase().replace(/[\s-]+/gu, "_");
+  return REVIEW_ISSUE_RULE_BASIS_ALIASES[key] ?? key;
+}
+
+function normalizeOptionalText(value: unknown): unknown {
+  return typeof value === "string" && !value.trim() ? undefined : value;
+}
+
 export const reviewIssueSchema = z.object({
   severity: z.enum(["low", "medium", "high", "critical"]),
   category: z.preprocess(
@@ -29,6 +82,15 @@ export const reviewIssueSchema = z.object({
   ),
   evidence: z.string().trim().min(1),
   fixSuggestion: z.string().trim().min(1),
+  disposition: z.preprocess(
+    normalizeReviewIssueDisposition,
+    z.enum(["blocking", "advisory", "observation"]).optional(),
+  ),
+  quote: z.preprocess(normalizeOptionalText, z.string().trim().min(1).optional()),
+  ruleBasis: z.preprocess(
+    normalizeReviewIssueRuleBasis,
+    z.enum(["chapter_mission", "structure_obligation", "world_rule", "reader_experience", "prose_quality", "continuity", "author_taste"]).optional(),
+  ),
 });
 
 const auditIssueOutputSchema = z.object({

@@ -26,7 +26,7 @@ export interface ChapterExecutionInsightsSidebarProps {
     issues?: string | null;
   } | null;
   reviewResult?: {
-    issues?: Array<{ category: string; fixSuggestion: string }>;
+    issues?: Array<{ category: string; fixSuggestion: string; disposition?: string }>;
   } | null;
   openAuditIssues?: Array<{ id: string; auditType: string; fixSuggestion: string }>;
   chapterResourceContext?: CharacterResourceContext | null;

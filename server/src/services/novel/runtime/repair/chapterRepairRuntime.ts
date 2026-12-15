@@ -5,6 +5,7 @@ import type { StyleRewriteGuard, StyleRewriteBaseline } from "@ai-novel/shared/t
 import { runTextPrompt } from "../../../../prompting/core/promptRunner";
 import { buildChapterRepairContextBlocks } from "../../../../prompting/prompts/novel/chapterLayeredContext";
 import { chapterRepairPrompt } from "../../../../prompting/prompts/novel/review.prompts";
+import { orderReviewIssuesByDisposition } from "../../../audit/reviewIssueEvidence";
 import {
   ChapterPatchRepairService,
   type PatchRepairMode,
@@ -126,15 +127,17 @@ function buildRepairIssuesPayload(
   const blockingIssueCodes = resolveIssueCodes(runtimePackage);
   const repairDirectives = runtimePackage?.meta?.repairDirectives ?? [];
   const anchoredFindings = extractRepairAnchors(runtimePackage);
+  // 必须改的问题排在前面，提示类问题排最后，避免修复器把扩写预算花在口味建议上。
+  const orderedIssues = orderReviewIssuesByDisposition(issues);
 
   if (missingObligations.length === 0 && blockingIssueCodes.length === 0
     && repairDirectives.length === 0 && anchoredFindings.length === 0) {
-    return JSON.stringify(issues);
+    return JSON.stringify(orderedIssues);
   }
 
   return JSON.stringify(
     {
-      issues,
+      issues: orderedIssues,
       missingObligations: missingObligations.map((o) => ({
         kind: o.kind,
         summary: o.summary,

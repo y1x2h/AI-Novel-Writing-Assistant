@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { PromptAsset } from "../../core/promptTypes";
 import { renderSelectedContextBlocks } from "../../core/renderContextBlocks";
 import { fullAuditOutputSchema } from "../../../services/audit/auditSchemas";
+import { assertReviewIssueEvidence } from "../../../services/audit/reviewIssueEvidence";
 import { chapterSummaryOutputSchema } from "../../../services/novel/chapterSummarySchemas";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { CHAPTER_PROSE_QUALITY_RULES } from "@ai-novel/shared/types/chapterProseContract";
@@ -95,7 +96,7 @@ export const chapterReviewPrompt: PromptAsset<
   z.infer<typeof fullAuditOutputSchema>
 > = {
   id: "novel.review.chapter",
-  version: "v3",
+  version: "v4",
   taskType: "critical_review",
   mode: "structured",
   language: "zh",
@@ -141,6 +142,10 @@ export const chapterReviewPrompt: PromptAsset<
       "2. 每条 issue 都必须具体，不能只写“节奏不好”“描写偏弱”“有点重复”这种空泛判断。",
       "3. evidence 必须指向正文中的可观察现象，可以是某类段落问题、某种重复模式、某处逻辑断裂或某段失速现象。",
       "4. fixSuggestion 必须可执行，应该说明‘如何修’，而不是只说‘加强张力’‘优化表达’。",
+      "5. disposition 必须是 blocking、advisory 或 observation：blocking=必须改，advisory=建议改，observation=仅提示作者判断。",
+      "6. blocking 与 advisory 必须同时给出 quote 和 ruleBasis：quote 是正文里逐字存在的 8-60 字原文摘录，不要用省略号拼接不相邻的句子；ruleBasis 只能是 chapter_mission、structure_obligation、world_rule、reader_experience、prose_quality、continuity、author_taste。",
+      "7. blocking 只用于客观矛盾、硬性义务缺口或无法发布的缺陷；依据只是作者口味偏好时 ruleBasis 写 author_taste，并且只能是 advisory 或 observation。",
+      "8. quote 必须能在正文中逐字找到；找不到就说明这不是正文证据，请改用 observation 或放弃该问题。",
       "",
       "【上下文使用规则】",
       "1. chapter_mission、structure_obligations、world_rules 只用于判断是否偏离任务或设定，不得拿来脑补正文未写出的内容。",
@@ -168,11 +173,15 @@ export const chapterReviewPrompt: PromptAsset<
       "请输出章节审查 JSON。",
     ].join("\n")),
   ],
+  postValidate: (output, input) => {
+    assertReviewIssueEvidence(output.issues ?? [], input.content);
+    return output;
+  },
 };
 
 export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, string> = {
   id: "novel.review.repair",
-  version: "v5",
+  version: "v6",
   taskType: "repair",
   mode: "text",
   language: "zh",
@@ -216,6 +225,7 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       "",
       "【修复原则】",
       "1. 优先修复 issuesJson 中明确指出的关键问题。",
+      "1a. issuesJson 中 disposition=blocking 的问题必须修复；disposition=advisory 按最小必要改动处理；disposition=observation 只作参考，不要为它扩写、改写剧情走向或改变人物设定。",
       "2. 优先保证 chapter_mission、repair_boundaries、world_rules 的约束被满足。",
       "2a. 同时保留 reader_experience 中已经兑现的读者价值，并定向补齐 promisedReward、主角主动性、关键转折、净变化或旧钩子承接缺口。",
       "3. 保留原章已经有效的推进、情绪、细节与角色状态，不要把有用内容一起洗掉。",

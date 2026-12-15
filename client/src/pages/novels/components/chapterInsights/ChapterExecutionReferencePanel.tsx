@@ -55,7 +55,7 @@ interface ChapterExecutionReferencePanelProps {
   };
   chapterRuntimePackage?: ChapterRuntimePackage | null;
   reviewResult: {
-    issues?: Array<{ category: string; fixSuggestion: string }>;
+    issues?: Array<{ category: string; fixSuggestion: string; disposition?: string }>;
   } | null;
   openAuditIssues: Array<{ id: string; auditType: string; fixSuggestion: string }>;
   repairStreamContent: string;
@@ -269,7 +269,19 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
               <div className="mt-3 space-y-2 text-xs text-muted-foreground">
                 {reviewResult.issues.slice(0, 5).map((item, index) => (
                   <div key={`${item.category}-${index}`} className="rounded-xl border p-3">
-                    <div className="font-medium text-foreground">{item.category}</div>
+                    <div className="flex items-center gap-2">
+                      <div className="font-medium text-foreground">{item.category}</div>
+                      {item.disposition === "blocking" ? (
+                        <Badge variant="outline" className="border-warning/40 text-[11px] text-warning">
+                          {uiI18n.t("issueBlocking", {ns: "novelChapterInsights"})}
+                        </Badge>
+                      ) : null}
+                      {item.disposition === "advisory" ? (
+                        <Badge variant="outline" className="text-[11px]">
+                          {uiI18n.t("issueAdvisory", {ns: "novelChapterInsights"})}
+                        </Badge>
+                      ) : null}
+                    </div>
                     <div className="mt-1 leading-6">{item.fixSuggestion}</div>
                   </div>
                 ))}

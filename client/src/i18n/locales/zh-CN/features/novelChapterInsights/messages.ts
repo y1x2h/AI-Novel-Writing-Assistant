@@ -58,6 +58,8 @@ export default {
   "writingStyle": "文风",
   "engagement": "吸引力",
   "recentReviewIssues": "最近审校问题",
+  "issueBlocking": "必须改",
+  "issueAdvisory": "建议改",
   "noRecentReviewIssues": "当前没有最近审校问题。",
   "detailedReviewIssues": "结构化审计问题",
   "noDetailedReviewIssues": "当前没有结构化审计问题。",

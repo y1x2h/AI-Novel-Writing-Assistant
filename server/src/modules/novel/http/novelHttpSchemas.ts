@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_VOLUME_COUNT } from "@ai-novel/shared/types/volumePlanning";
 import { llmProviderSchema } from "../../../llm/providerSchema";
 import { chapterRuntimeRequestSchema } from "../../../services/novel/runtime/chapterRuntimeSchema";
+import { reviewIssueSchema } from "../../../services/audit/auditSchemas";
 
 export const idParamsSchema = z.object({
   id: z.string().trim().min(1),
@@ -423,13 +424,6 @@ export const pipelineRunSchema = llmGenerateSchema.extend({
   artifactSyncMode: z.enum(["adaptive", "deferred", "strict"]).optional(),
 }).refine((value) => value.startOrder <= value.endOrder, {
   message: "起始章节必须小于或等于结束章节。",
-});
-
-const reviewIssueSchema = z.object({
-  severity: z.enum(["low", "medium", "high", "critical"]),
-  category: z.enum(["coherence", "repetition", "pacing", "voice", "engagement", "logic"]),
-  evidence: z.string().trim().min(1),
-  fixSuggestion: z.string().trim().min(1),
 });
 
 export const reviewSchema = llmGenerateSchema.extend({
