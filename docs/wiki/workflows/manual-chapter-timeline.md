@@ -22,6 +22,16 @@
 - 手动正文的旧摘要、事实及角色时间线写入也要在事务中检查正文版本，避免旧保存请求晚到时覆盖新派生资料。
 - 该流程只刷新修订章节的派生时间线，不重新生成已经写好的后续章节，也不改写自动导演的人工恢复锁。
 
+## 作者编辑范围契约
+
+- 作者保存正文时，`chapterEditor/domain/authorEditScope` 对“上一版正文 → 新正文”做纯确定性比较：先按行裁剪公共前后缀，再在差异块内收窄到字符窗口，最终得到改动字数、改动占比与改动区间（偏移以保存后的正文为准）。代理对不会被切开，纯删除不会产生指向新正文的区间。该模块不调用模型，也不改写正文。
+- 范围分三级：`polish`（改动 ≤ 80 字或占比 ≤ 5%）、`local`（占比 ≤ 30% 或不足 400 字）、`structural`（占比 > 30% 且至少 400 字）。只有 `structural` 视为会影响章节之外的结构性改写。
+- 任何非空改动都会使本章派生资料的信任下降：剧情摘要、人物状态快照、伏笔推进、本章时间线、资源记录都需要按新正文重新核对。`structural` 额外声明后续章节连续性需要复核。
+- 范围记录写入 `manual_chapter_sync:v1` checkpoint 的 `metadataJson.editScope`，与旧的 `contentHash`／`revision` 并存；缺少该字段的历史记录按“无编辑范围”处理，不推断、不回填。
+- `structural` 改动会在同一保存事务中把后续章节既有 `ChapterArtifactSyncCheckpoint` 置为 `superseded`（行保留为历史）。后续章节的正文、时间线事件与人工事件不被改写；生产推进到该章时按既有同步责任重新核对。较小的润色与局部改写不会波及后续章节，避免把健康章节误标为待复核。
+- 章节变化投影 `authorEdit` 暴露 `level`、改动字数、占比、区间数与 `invalidated` 目标，并按同步状态给出 `refreshed` / `pending` / `needs_review`。界面只翻译这些稳定标识，不用文案参与失效判断。
+- 该契约只声明失效，不自动重写任何派生资料；`manual_chapter_sync` 的抽取任务仍按既有链路刷新本章资料，失败保留已保存正文。
+
 ## 章节人工标识与定稿锁定
 
 - `Chapter` 持久化 `authorProvenance`（`ai_generated` / `human_edited` / `human_locked`）与 `humanEditedAt`：手动创建/保存正文或通过 `saveManualChapterContent` 修改正文时，若尚未锁定则自动记为 `human_edited` 并更新 `humanEditedAt`；已有历史 `manual_chapter_sync:v1` 检查点的章节在工作区投影中也会识别为 `human_edited`。

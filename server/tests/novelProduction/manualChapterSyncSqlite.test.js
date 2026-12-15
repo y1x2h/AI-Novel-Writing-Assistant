@@ -113,6 +113,30 @@ test('failed synchronization preserves saved prose and retries only unfinished c
   assert.equal(calls.extract, 1, 'completed retries are idempotent');
 });
 
+test('saved author edits record their deterministic scope and a large rewrite invalidates later chapters', async t => {
+  const b = await book();
+  const later = await prisma.chapter.create({ data: { novelId: b.novelId, title: '第二章', order: 2,
+    content: '第二章原文', generationState: 'approved', chapterStatus: 'completed' } });
+  await prisma.chapterArtifactSyncCheckpoint.create({ data: { novelId: b.novelId, chapterId: later.id,
+    contentHash: hash('第二章原文'), artifactType: boundaryType, syncMode: 'adaptive', status: 'succeeded',
+    metadataJson: JSON.stringify({ outcome: 'completed' }) } });
+
+  await save(b, '原文加一个字');
+  const polished = await payload(b);
+  assert.equal(polished.editScope.level, 'polish');
+  assert.ok(polished.editScope.invalidated.includes('chapter_summary'));
+  assert.equal(polished.editScope.invalidated.includes('later_chapters'), false);
+  assert.equal(await prisma.chapterArtifactSyncCheckpoint.count({ where: { chapterId: later.id, status: 'succeeded' } }), 1);
+
+  await save(b, '新的第一章正文。'.repeat(80), '原文加一个字');
+  const rewritten = await payload(b);
+  assert.equal(rewritten.editScope.level, 'structural');
+  assert.ok(rewritten.editScope.invalidated.includes('later_chapters'));
+  assert.ok(rewritten.editScope.changedChars >= 400);
+  assert.equal(await prisma.chapterArtifactSyncCheckpoint.count({ where: { chapterId: later.id, status: 'succeeded' } }), 0);
+  assert.equal((await prisma.chapter.findUnique({ where: { id: later.id } })).content, '第二章原文');
+});
+
 test('old-version terminal edits acquire a durable repair obligation on explicit continuation', async t => {
   const b = await book({ content: '旧客户端保存的正文' });
   extraction(t);

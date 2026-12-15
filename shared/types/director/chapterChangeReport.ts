@@ -63,6 +63,25 @@ export const chapterChangeResourceItemSchema = z.object({
   holderName: z.string().nullable().optional(),
 });
 
+export const chapterAuthorEditScopeTargetSchema = z.enum([
+  "chapter_summary",
+  "state_snapshot",
+  "foreshadow_ledger",
+  "chapter_timeline",
+  "character_resources",
+  "later_chapters",
+]);
+
+/** What the author changed by hand, and which derived material it invalidated. No prose is rewritten here. */
+export const chapterAuthorEditScopeSchema = z.object({
+  level: z.enum(["polish", "local", "structural"]),
+  changedChars: z.number().int().nonnegative(),
+  changeRatio: z.number().min(0).max(1),
+  changedRangeCount: z.number().int().positive(),
+  invalidated: z.array(chapterAuthorEditScopeTargetSchema).default([]),
+  reviewStatus: z.enum(["refreshed", "pending", "needs_review"]),
+});
+
 export const chapterChangeReportSchema = z.object({
   novelId: z.string(),
   chapterId: z.string(),
@@ -74,6 +93,7 @@ export const chapterChangeReportSchema = z.object({
   syncStatus: chapterChangeSyncStatusSchema,
   syncStatusMessage: z.string(),
   recap: z.string().nullable(),
+  authorEdit: chapterAuthorEditScopeSchema.nullable().default(null),
   counts: z.object({
     characterChanges: z.number().int().nonnegative(),
     relationChanges: z.number().int().nonnegative(),
@@ -91,6 +111,8 @@ export const chapterChangeReportSchema = z.object({
 });
 
 export type ChapterChangeSyncStatus = z.infer<typeof chapterChangeSyncStatusSchema>;
+export type ChapterAuthorEditScopeTarget = z.infer<typeof chapterAuthorEditScopeTargetSchema>;
+export type ChapterAuthorEditScope = z.infer<typeof chapterAuthorEditScopeSchema>;
 export type ChapterChangeHighlight = z.infer<typeof chapterChangeHighlightSchema>;
 export type ChapterChangeDialogueInfluence = z.infer<typeof chapterChangeDialogueInfluenceSchema>;
 export type ChapterChangeCharacterItem = z.infer<typeof chapterChangeCharacterItemSchema>;

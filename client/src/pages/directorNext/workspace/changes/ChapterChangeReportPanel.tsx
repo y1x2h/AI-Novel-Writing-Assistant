@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, LocateFixed, MessageCircle, Sparkles } from "lucide-react";
-import type { ChapterChangeReport, ChapterChangeSyncStatus } from "@ai-novel/shared/types/director/chapterChangeReport";
+import type {
+  ChapterAuthorEditScope,
+  ChapterAuthorEditScopeTarget,
+  ChapterChangeReport,
+  ChapterChangeSyncStatus,
+} from "@ai-novel/shared/types/director/chapterChangeReport";
 import { getChapterChangeReport } from "@/api/directorNext";
 import { Button } from "@/components/ui/button";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
@@ -10,6 +15,29 @@ function syncStatusLabel(status: ChapterChangeSyncStatus): string {
   if (status === "complete") return uiI18n.t("dialogueAndChanges.syncStatusComplete", { ns: "directorNext" });
   if (status === "syncing") return uiI18n.t("dialogueAndChanges.syncStatusSyncing", { ns: "directorNext" });
   return uiI18n.t("dialogueAndChanges.syncStatusPartial", { ns: "directorNext" });
+}
+
+function authorEditLevelLabel(level: ChapterAuthorEditScope["level"]): string {
+  if (level === "polish") return uiI18n.t("dialogueAndChanges.authorEditLevelPolish", { ns: "directorNext" });
+  if (level === "local") return uiI18n.t("dialogueAndChanges.authorEditLevelLocal", { ns: "directorNext" });
+  return uiI18n.t("dialogueAndChanges.authorEditLevelStructural", { ns: "directorNext" });
+}
+
+function authorEditTargetLabel(target: ChapterAuthorEditScopeTarget): string {
+  switch (target) {
+    case "chapter_summary":
+      return uiI18n.t("dialogueAndChanges.authorEditTargetChapterSummary", { ns: "directorNext" });
+    case "state_snapshot":
+      return uiI18n.t("dialogueAndChanges.authorEditTargetStateSnapshot", { ns: "directorNext" });
+    case "foreshadow_ledger":
+      return uiI18n.t("dialogueAndChanges.authorEditTargetForeshadowLedger", { ns: "directorNext" });
+    case "chapter_timeline":
+      return uiI18n.t("dialogueAndChanges.authorEditTargetChapterTimeline", { ns: "directorNext" });
+    case "character_resources":
+      return uiI18n.t("dialogueAndChanges.authorEditTargetCharacterResources", { ns: "directorNext" });
+    default:
+      return uiI18n.t("dialogueAndChanges.authorEditTargetLaterChapters", { ns: "directorNext" });
+  }
 }
 
 export function ChapterChangeReportPanel({
@@ -103,6 +131,35 @@ export function ChapterChangeReportPanel({
 
         {report.syncStatus !== "complete" ? (
           <p className="text-xs leading-5 text-muted-foreground">{report.syncStatusMessage}</p>
+        ) : null}
+
+        {report.authorEdit ? (
+          <div className="space-y-1">
+            <p className="text-xs leading-5 text-muted-foreground">
+              {uiI18n.t("dialogueAndChanges.authorEditSummary", {
+                ns: "directorNext",
+                level: authorEditLevelLabel(report.authorEdit.level),
+                percent: Math.max(1, Math.round(report.authorEdit.changeRatio * 100)),
+                count: report.authorEdit.changedRangeCount,
+              })}
+            </p>
+            {report.authorEdit.reviewStatus !== "refreshed" ? (
+              <>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {report.authorEdit.reviewStatus === "pending"
+                    ? uiI18n.t("dialogueAndChanges.authorEditReviewPending", { ns: "directorNext" })
+                    : uiI18n.t("dialogueAndChanges.authorEditReviewNeedsReview", { ns: "directorNext" })}
+                </p>
+                {report.authorEdit.reviewStatus === "needs_review" && report.authorEdit.invalidated.length > 0 ? (
+                  <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    {report.authorEdit.invalidated.map((target) => (
+                      <li key={target}>· {authorEditTargetLabel(target)}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         ) : null}
 
         {report.recap ? (

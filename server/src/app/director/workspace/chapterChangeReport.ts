@@ -1,4 +1,5 @@
 import type {
+  ChapterAuthorEditScope,
   ChapterChangeCharacterItem,
   ChapterChangeDialogueInfluence,
   ChapterChangeForeshadowItem,
@@ -12,6 +13,7 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { MANUAL_CHAPTER_SYNC_TYPE } from "../../../services/novel/chapterEditor/synchronization";
+import { parseAuthorEditScopeRecord } from "../../../services/novel/chapterEditor/domain/authorEditScope";
 import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/contracts";
 
 function compact(value: string | null | undefined): string {
@@ -90,6 +92,7 @@ export interface ChapterChangeReportSourceInput {
     artifactType: string;
     status: string;
     sourceStage: string | null;
+    metadataJson?: string | null;
   }>;
   payoffItems: Array<{
     id: string;
@@ -143,6 +146,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       syncStatus: "not_saved",
       syncStatusMessage: "本章尚未保存正文。",
       recap: null,
+      authorEdit: null,
       counts: {
         characterChanges: 0,
         relationChanges: 0,
@@ -189,6 +193,20 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   }
 
   const staleEvidence = manualEditedAfterSync || hasStaleVersionMismatch;
+
+  const authorEditScope = currentCheckpoints
+    .filter((cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE)
+    .map((cp) => parseAuthorEditScopeRecord(cp.metadataJson))
+    .find((record) => record !== null) ?? null;
+  const authorEdit: ChapterAuthorEditScope | null = authorEditScope
+    ? {
+        ...authorEditScope,
+        reviewStatus: syncStatus === "complete" ? "refreshed" : syncStatus === "syncing" ? "pending" : "needs_review",
+      }
+    : null;
+  if (authorEdit?.level === "structural" && syncStatus !== "complete") {
+    syncStatusMessage = "正文已明显改写，本章资料与后续章节连续性待重新核对。";
+  }
 
   const dialogueInfluences: ChapterChangeDialogueInfluence[] = input.dialogueInfluences.map((item) => {
     const evidenceQuotes = staleEvidence ? [] : parseEvidenceStrings(item.resolutionEvidenceJson);
@@ -337,6 +355,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     syncStatus,
     syncStatusMessage,
     recap,
+    authorEdit,
     counts: {
       characterChanges: characterChanges.length,
       relationChanges: relationChanges.length,
@@ -391,7 +410,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     }),
     prisma.chapterArtifactSyncCheckpoint.findMany({
       where: { novelId, chapterId },
-      select: { contentHash: true, artifactType: true, status: true, sourceStage: true },
+      select: { contentHash: true, artifactType: true, status: true, sourceStage: true, metadataJson: true },
     }),
     prisma.payoffLedgerItem.findMany({
       where: {

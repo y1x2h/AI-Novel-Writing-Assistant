@@ -4,10 +4,11 @@
 
 本模块拥有人工章节编辑。`index.ts` 向小说门面提供保存、更新、移除和旧式派生资料同步；正文生成、审校与定稿仍由 `runtime/lifecycle` 和 `runtime/artifactSync` 拥有，编辑入口不得推进生产终态。
 
-- `domain/` 定义空白章节移除条件与已有摘要投影规则，不访问数据库。
+- `domain/` 定义空白章节移除条件、已有摘要投影规则与作者编辑范围契约，不访问数据库。
+- `domain/authorEditScope` 官方记录作者这次改了什么：确定性比较上一版与保存后的正文，给出改动字数、占比、改动区间和失效清单。`polish`／`local` 只失效本章派生资料，`structural` 额外失效后续章节的资料凭证。它不调用模型、不改写正文；不得用模型或关键词替代这段判断。
+- `persistence/ManualChapterStore` 拥有正文／编辑版本比较、条件写入、条件删除，以及正文变化时两类持久同步责任。它把编辑范围传进同步登记，`structural` 时在同一事务内把后续章节的检查点置为 `superseded`（保留历史行，不改后续正文与人工事件）。
 - `application/ManualChapterService` 编排正文保存、尽力执行的卷工作区镜像和检索通知，不在成功保存后等待派生资料写入。
 - `application/ChapterArtifactProjectionService` 组装旧式摘要、事实、角色经历。持久修订任务调用它时关闭额外后台调度，避免重复抽取；这里保留兼容投影，不新增正文语义判断规则。
-- `persistence/ManualChapterStore` 拥有正文／编辑版本比较、条件写入、条件删除，以及正文变化时两类持久同步责任。
 - `persistence/ChapterArtifactProjectionStore` 在正文版本检查与同一事务内替换派生记录，过期输入不覆盖新稿资料。
 - `synchronization/` 拥有章节与人物资料修订的恢复、版本证明和运行归属；事件／伏笔时间线仍由 `modules/timeline` 拥有。
 
@@ -18,6 +19,8 @@
 摘要、角色经历和 AI 抽取在持久任务中执行，失败保留已保存正文并重试，不能使 HTTP 保存响应变成失败。卷镜像与 RAG 保持既有提交后通知行为；继续导演前由现有资料恢复和时间线准备入口分别确认就绪，两类完成证明不能互相替代。
 
 移除空白章节先做纯规则判断，再按已读取字段执行条件删除。规则检查与删除之间新增的正文或规划不得被删除。
+
+编辑范围记录随同步登记的 `metadataJson` 一起写入；`structural` 改动对后续章节检查点的失效与正文写入同事务，任一步失败整体回滚。回归见 `server/tests/authorEditScope.test.js` 与 `server/tests/novelProduction/manualChapterSyncSqlite.test.js`。
 
 ## 维护
 

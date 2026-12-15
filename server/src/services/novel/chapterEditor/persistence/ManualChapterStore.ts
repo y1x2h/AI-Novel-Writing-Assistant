@@ -10,14 +10,19 @@ import { nextProvenanceAfterUnlock } from "../domain/chapterProvenance";
 import { MANUAL_CHAPTER_SYNC_TYPE, queueManualChapterSync } from "../synchronization/ManualChapterSyncStore";
 
 /** Shared body-only CAS used by legacy manual editing and manuscript adoption. */
-export async function saveManualChapterContent(tx:Prisma.TransactionClient,existing:{id:string;novelId:string;content:string|null;updatedAt:Date},content:string,renameOperationId?:string){
+export async function saveManualChapterContent(tx:Prisma.TransactionClient,existing:{id:string;novelId:string;content:string|null;updatedAt:Date;order?:number},content:string,renameOperationId?:string){
  await lockNovelForCharacterEdit(tx,existing.novelId,renameOperationId);
  const currentRow=await tx.chapter.findUnique({where:{id:existing.id},select:{authorProvenance:true}});
  const now=new Date(Math.max(Date.now(),existing.updatedAt.getTime()+1));
  const changed=content!==existing.content;
  const saved=await tx.chapter.update({where:{id:existing.id,novelId:existing.novelId,content:existing.content},data:{content,updatedAt:now,
   ...(changed?{humanEditedAt:now,authorProvenance:currentRow?.authorProvenance==="human_locked"?"human_locked":"human_edited"}:{})}});
- if(changed){await queueManualChapterSync(tx,saved,renameOperationId);await queueManualChapterTimeline(tx,saved,renameOperationId);}return saved;
+ if(changed){
+  // The author's body is the new baseline: record what changed and which derived material it invalidates.
+  const chapterOrder=existing.order ?? saved.order;
+  await queueManualChapterSync(tx,saved,renameOperationId,{beforeContent:existing.content,chapterOrder});
+  await queueManualChapterTimeline(tx,saved,renameOperationId);
+ }return saved;
 }
 async function rejectManuscriptLegacyWrite(novelId:string){if(await prisma.manuscriptProject.findUnique({where:{novelId},select:{id:true}}))throw new AppError("请在原稿修订工作区预览并确认修改，旧章节接口不会覆盖修订副本。",409);}
 /** Owns editor CAS and both durable synchronization obligations in one transaction. */
@@ -62,7 +67,7 @@ export class ManualChapterStore {
   async updateChapter(novelId: string, chapterId: string, input: Partial<ChapterInput>) {
     await assertNoCharacterRename(prisma, novelId);
     await rejectManuscriptLegacyWrite(novelId);
-    const exists = await prisma.chapter.findFirst({ where: { id: chapterId, novelId }, select: { id: true, novelId:true, content: true, updatedAt: true, authorProvenance: true } });
+    const exists = await prisma.chapter.findFirst({ where: { id: chapterId, novelId }, select: { id: true, novelId:true, content: true, updatedAt: true, order: true, authorProvenance: true } });
     if (!exists) {
       throw new Error("章节不存在");
     }
@@ -107,7 +112,7 @@ export class ManualChapterStore {
         },
       });
       if (typeof input.content === "string" && input.content !== exists.content) {
-        await queueManualChapterSync(tx, saved);
+        await queueManualChapterSync(tx, saved, undefined, { beforeContent: exists.content, chapterOrder: exists.order });
         await queueManualChapterTimeline(tx, saved);
       }
       return saved;
