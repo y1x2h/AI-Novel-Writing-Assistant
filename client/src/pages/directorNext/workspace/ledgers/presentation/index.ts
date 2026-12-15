@@ -5,7 +5,8 @@ export const payoffStatusLabels={
  get pending_payoff(){return i18n.t("assetsPayoffPending",{ns:"directorNext"});},
  get paid_off(){return i18n.t("assetsPaidOff",{ns:"directorNext"});},
  get failed(){return i18n.t("assetsPayoffFailed",{ns:"directorNext"});},
- get overdue(){return i18n.t("assetsPayoffOverdue",{ns:"directorNext"});}
+ get overdue(){return i18n.t("assetsPayoffOverdue",{ns:"directorNext"});},
+ get superseded(){return i18n.t("assetsPayoffSuperseded",{ns:"directorNext"});}
 };
 export const resourceStatusLabels={
  get available(){return i18n.t("assetsAvailable",{ns:"directorNext"});},

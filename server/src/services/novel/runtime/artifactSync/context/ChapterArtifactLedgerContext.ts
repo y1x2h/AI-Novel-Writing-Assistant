@@ -34,7 +34,8 @@ function selectRelevantPayoffs(
   if (typeof chapterOrder !== "number") {
     return payoffs.slice(0, 20);
   }
-  const active = payoffs.filter((item) => item.currentStatus !== "paid_off" && item.currentStatus !== "failed");
+  // 作者撤回规划的伏笔退出执行义务，不再进入本章写作上下文。
+  const active = payoffs.filter((item) => item.currentStatus !== "paid_off" && item.currentStatus !== "failed" && item.currentStatus !== "superseded");
   const recentClosed = payoffs.filter((item) => (
     (item.currentStatus === "paid_off" || item.currentStatus === "failed")
     && typeof item.lastTouchedChapterOrder === "number"

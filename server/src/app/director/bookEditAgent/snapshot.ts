@@ -103,7 +103,7 @@ export interface BookEditSnapshot {
     title: string;
     summary: string;
     scopeType: "book" | "volume" | "chapter";
-    currentStatus: "setup" | "hinted" | "pending_payoff" | "paid_off" | "failed" | "overdue";
+    currentStatus: "setup" | "hinted" | "pending_payoff" | "paid_off" | "failed" | "overdue" | "superseded";
     targetStartChapterOrder: number | null;
     targetEndChapterOrder: number | null;
     statusReason: string | null;

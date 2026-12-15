@@ -1083,6 +1083,7 @@ export default {
   "assetsPaidOff": "已兑现",
   "assetsPayoffFailed": "兑现失败",
   "assetsPayoffOverdue": "超出兑现窗口",
+  "assetsPayoffSuperseded": "已撤回规划",
   "assetsAvailable": "可用",
   "assetsHidden": "隐藏",
   "assetsBorrowed": "借用中",

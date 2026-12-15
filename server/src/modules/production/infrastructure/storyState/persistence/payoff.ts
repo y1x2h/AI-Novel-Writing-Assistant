@@ -1,5 +1,5 @@
 import { clearStaleRiskSignal, dedupeRiskSignals, appendStaleRiskSignal, mapPayoffLedgerRow, buildSyntheticPayoffIssues,
-  resolvePayoffLedgerSyncLedgerKey, sanitizePayoffLedgerSyncItem } from "../../../../../services/payoff/payoffLedgerShared";
+  applyPayoffMentionGuard, resolvePayoffLedgerSyncLedgerKey, sanitizePayoffLedgerSyncItem } from "../../../../../services/payoff/payoffLedgerShared";
 import { createNovelChapterReferenceLookup, normalizePayoffLedgerPromptChapterRefs } from "../../../../../services/payoff/payoffLedgerChapterRefs";
 import { resolveSupersededBookContractLedgerKeys } from "../../../../../services/payoff/domain/payoffLedgerSourceLifecycle";
 import { buildBookContractPayoffSources } from "../../../../../services/payoff/sources/bookContractPayoffSources";
@@ -17,9 +17,13 @@ export const writePayoff: ConsumerWriter = async ({ tx, context, output, previou
   const reference = (value: string | number | null | undefined, fallback: string | null) => value == null ? fallback
     : chapters.find(chapter => chapter.id === String(value) || String(chapter.order) === String(value))?.id ?? null;
   const snapshotId = (previous.state_snapshot as { stateSnapshotId?: string } | undefined)?.stateSnapshotId ?? null;
-  for (const item of output.payoffDeltas) {
-    const ledgerKey = item.ledgerKey.trim();
+  for (const rawItem of output.payoffDeltas) {
+    const ledgerKey = rawItem.ledgerKey.trim();
     const existing = await tx.payoffLedgerItem.findUnique({ where: { novelId_ledgerKey: { novelId, ledgerKey } } });
+    const item = applyPayoffMentionGuard(rawItem, existing ? {
+      currentStatus: existing.currentStatus,
+      lastTouchedChapterOrder: existing.lastTouchedChapterOrder,
+    } : null);
     const lastTouchedChapterId = reference(item.lastTouchedChapterOrder, chapterId) ?? chapterId;
     const data = { title: item.title, summary: item.summary, scopeType: item.scopeType, currentStatus: item.currentStatus,
       targetStartChapterOrder: item.targetStartChapterOrder ?? null, targetEndChapterOrder: item.targetEndChapterOrder ?? null,
@@ -57,7 +61,10 @@ export function createFullPayoffConsumer(deps: { checkpoints: Pick<PrismaArtifac
         const item = sanitizePayoffLedgerSyncItem(raw);
         const ledgerKey = resolvePayoffLedgerSyncLedgerKey(item, existing.map(row => ({ ...row,
           targetEndChapterOrder: row.targetEndChapterOrder ?? null, lastTouchedChapterOrder: row.lastTouchedChapterOrder ?? null })));
-        resolved.set(ledgerKey, { ...item, ledgerKey });
+        resolved.set(ledgerKey, { ...applyPayoffMentionGuard(item, (() => {
+          const row = existing.find(candidate => candidate.ledgerKey === ledgerKey);
+          return row ? { currentStatus: row.currentStatus, lastTouchedChapterOrder: row.lastTouchedChapterOrder } : null;
+        })()), ledgerKey });
       }
       const superseded = resolveSupersededBookContractLedgerKeys({ activeBookContractRefIds: bookContractPayoffs.map(source => source.refId),
         existingItems: existing, resolvedItems: [...resolved.values()] });
@@ -76,10 +83,10 @@ export function createFullPayoffConsumer(deps: { checkpoints: Pick<PrismaArtifac
       }
       for (const row of existing) {
         if (superseded.has(row.ledgerKey)) {
-          await tx.payoffLedgerItem.update({ where: { id: row.id }, data: { currentStatus: "failed",
+          await tx.payoffLedgerItem.update({ where: { id: row.id }, data: { currentStatus: "superseded",
             riskSignalsJson: JSON.stringify(dedupeRiskSignals([...clearStaleRiskSignal(row.riskSignals), { code: "source_superseded", severity: "low", summary: "Book Contract 阶段回报已修改或移除，这条旧承诺已退出当前执行义务。", stale: true }])),
-            statusReason: "Book Contract 来源已被新的阶段回报替换或移除。" } });
-        } else if (!resolved.has(row.ledgerKey) && row.currentStatus !== "paid_off" && row.currentStatus !== "failed") {
+            statusReason: "作者已修改或移除这条伏笔所依据的 Book Contract 阶段回报，该规划退出当前执行义务。" } });
+        } else if (!resolved.has(row.ledgerKey) && row.currentStatus !== "paid_off" && row.currentStatus !== "failed" && row.currentStatus !== "superseded") {
           await tx.payoffLedgerItem.update({ where: { id: row.id }, data: { riskSignalsJson: JSON.stringify(appendStaleRiskSignal(row.riskSignals, "本轮 AI 对账没有再次命中这条伏笔，已保留旧账本并标记为 stale，等待下一次同步确认。")) } });
         }
       }

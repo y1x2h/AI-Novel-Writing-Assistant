@@ -60,6 +60,7 @@ export default {
   "bookEditPayoffStatus_paid_off": "已兑现",
   "bookEditPayoffStatus_failed": "已失效",
   "bookEditPayoffStatus_overdue": "已逾期",
+  "bookEditPayoffStatus_superseded": "已撤回规划",
   "bookEditResourceStatus_available": "可用/已公开",
   "bookEditResourceStatus_hidden": "隐秘未公开",
   "bookEditResourceStatus_borrowed": "借用中",

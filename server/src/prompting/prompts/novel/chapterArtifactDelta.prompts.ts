@@ -1036,6 +1036,7 @@ export const chapterArtifactDeltaPrompt: PromptAsset<
       "20. payoffDeltas.scopeType 只能使用 book、volume、chapter；全书/故事级伏笔统一用 book，不要输出 story、novel 或 global。",
       "21. stateDeltas.foreshadowStates 的 setupChapterId/payoffChapterId 只有在能确认真实 chapterId 时才填写；如果只能确认第几章，宁可省略或写入章节序号字符串，不要输出数字。",
       "22. syncPlan.stateSnapshot、characterResources、characterDynamics 只能是 skip 或 write；只有 payoffLedger 可以是 skip、delta 或 full_reconcile。",
+      "22.1 payoffDeltas 只在正文真正推进时输出 progressKind=advance；只是提到、复述、回忆同一线索时写 mention，系统不会把提及算作推进，也不会允许提及改变状态。作者在本章明确撤回某条伏笔所依赖的规划时才可用 superseded，并从 payoffDeltas 中省略兑现章节。",
       "【紧凑输出与连续性保护】",
       "23. 使用紧凑 JSON，不要缩进、排版换行或 Markdown。先保证对象完整闭合，再追求说明细节；输出上限不是必须写满的目标。",
       "24. 不要重抄已有账本、全体人物档案或整章剧情。只输出与本章有关的有效状态、真正新增或改变的资产；无变化的数组返回 []。",

@@ -58,11 +58,12 @@ test("keeps the existing item when the AI reuses the same ledger key", () => {
   assert.equal(superseded.size, 0);
 });
 
-test("never retires paid-off or already failed history", () => {
+test("never retires paid-off, failed or already superseded history", () => {
   const superseded = resolveSupersededBookContractLedgerKeys({
     existingItems: [
       existingItem({ ledgerKey: "paid", currentStatus: "paid_off" }),
       existingItem({ ledgerKey: "failed", currentStatus: "failed" }),
+      existingItem({ ledgerKey: "withdrawn", currentStatus: "superseded" }),
     ],
     resolvedItems: [resolvedItem()],
     activeBookContractRefIds: ["book_contract.chapter3Payoff"],
@@ -97,7 +98,7 @@ test("source retirement resolution is idempotent for terminal rows", () => {
     activeBookContractRefIds: ["book_contract.chapter3Payoff"],
   });
   const second = resolveSupersededBookContractLedgerKeys({
-    existingItems: [existingItem({ currentStatus: "failed" })],
+    existingItems: [existingItem({ currentStatus: "superseded" })],
     resolvedItems: [resolvedItem()],
     activeBookContractRefIds: ["book_contract.chapter3Payoff"],
   });

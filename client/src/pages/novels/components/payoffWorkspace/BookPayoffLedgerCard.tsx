@@ -30,6 +30,8 @@ function payoffStatusLabel(status: string): string {
       return uiI18n.t("presentation.noLongerActive", {ns: "novelBookPayoffLedgerCard"});
     case "overdue":
       return uiI18n.t("presentation.overdue", {ns: "novelBookPayoffLedgerCard"});
+    case "superseded":
+      return uiI18n.t("presentation.superseded", {ns: "novelBookPayoffLedgerCard"});
     default:
       return status || uiI18n.t("presentation.unknown", {ns: "novelBookPayoffLedgerCard"});
   }

@@ -1,6 +1,6 @@
 export type PayoffLedgerScopeType = "book" | "volume" | "chapter";
 
-export type PayoffLedgerStatus = "setup" | "hinted" | "pending_payoff" | "paid_off" | "failed" | "overdue";
+export type PayoffLedgerStatus = "setup" | "hinted" | "pending_payoff" | "paid_off" | "failed" | "overdue" | "superseded";
 
 export interface PayoffLedgerSourceRef {
   kind: "major_payoff" | "volume_open_payoff" | "chapter_payoff_ref" | "foreshadow_state" | "open_conflict" | "audit_issue" | "outline_plan";
@@ -58,6 +58,7 @@ export interface PayoffLedgerSummary {
   overdueCount: number;
   paidOffCount: number;
   failedCount: number;
+  supersededCount: number;
   updatedAt?: string | null;
 }
 

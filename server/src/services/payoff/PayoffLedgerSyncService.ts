@@ -10,6 +10,7 @@ import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { payoffLedgerSyncPrompt, outlinePayoffLedgerSyncPrompt } from "../../prompting/prompts/payoff/payoffLedgerSync.prompts";
 import {
   appendStaleRiskSignal,
+  applyPayoffMentionGuard,
   buildPayoffLedgerResponse,
   buildSyntheticPayoffIssues,
   clearStaleRiskSignal,
@@ -402,8 +403,13 @@ export class PayoffLedgerSyncService {
         const planned = resolveOutlinePayoffSource(sanitizedItem, outline?.plans ?? [], writtenChapters, chapterOrder);
         const ledgerKey = planned?.ledgerKey ?? resolvePayoffLedgerSyncLedgerKey(sanitizedItem, existingRows.filter(row => !row.ledgerKey.startsWith("outline:")));
         if (planned && resolvedItemsByKey.has(ledgerKey)) throw new Error("同一计划伏笔的实际结果重复。");
+        const previousRow = existingRows.find((row) => row.ledgerKey === ledgerKey);
+        const guardedItem = applyPayoffMentionGuard(sanitizedItem, previousRow ? {
+          currentStatus: previousRow.currentStatus,
+          lastTouchedChapterOrder: previousRow.lastTouchedChapterOrder,
+        } : null);
         resolvedItemsByKey.set(ledgerKey, {
-          ...sanitizedItem,
+          ...guardedItem,
           ledgerKey,
           ...(planned ? {
             targetStartChapterOrder: planned.payoffChapterOrders.length ? Math.min(...planned.payoffChapterOrders) : null,
@@ -527,9 +533,9 @@ export class PayoffLedgerSyncService {
             await tx.payoffLedgerItem.update({
               where: { id: row.id },
               data: {
-                currentStatus: "failed",
+                currentStatus: "superseded",
                 riskSignalsJson: serializeLedgerJson(riskSignals),
-                statusReason: "Book Contract 来源已被新的阶段回报替换或移除。",
+                statusReason: "作者已修改或移除这条伏笔所依据的 Book Contract 阶段回报，该规划退出当前执行义务。",
                 updatedAt: now,
               },
             });
@@ -539,6 +545,7 @@ export class PayoffLedgerSyncService {
             outputByKey.has(row.ledgerKey)
             || row.currentStatus === "paid_off"
             || row.currentStatus === "failed"
+            || row.currentStatus === "superseded"
           ) {
             continue;
           }

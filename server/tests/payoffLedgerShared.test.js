@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  applyPayoffMentionGuard,
   buildPayoffLedgerResponse,
   buildSyntheticPayoffIssues,
   classifyPayoffLedgerItems,
@@ -88,7 +89,8 @@ test("classifyPayoffLedgerItems separates pending urgent overdue and paid-off it
     createLedgerItem({
       ledgerKey: "superseded",
       title: "被新合同替换的旧回报",
-      currentStatus: "failed",
+      currentStatus: "superseded",
+      statusReason: "作者重写了第 10 章阶段回报，这条旧承诺退出执行义务。",
       riskSignals: [{
         code: "source_superseded",
         severity: "low",
@@ -105,6 +107,7 @@ test("classifyPayoffLedgerItems separates pending urgent overdue and paid-off it
   assert.deepEqual(classified.overdueItems.map((item) => item.ledgerKey), ["overdue"]);
   assert.deepEqual(classified.paidOffItems.map((item) => item.ledgerKey), ["paid"]);
   assert.equal(buildSyntheticPayoffIssues(items, 5).some((issue) => issue.ledgerKey === "superseded"), false);
+  assert.equal(buildPayoffLedgerResponse(items, 5).summary.supersededCount, 1);
 });
 
 test("buildSyntheticPayoffIssues surfaces overdue missing progress and payoff risk signals", () => {
@@ -228,7 +231,7 @@ test("resolvePayoffLedgerSyncLedgerKey reuses unfinished ledger item with matchi
   assert.equal(resolvedKey, "first_small_success");
 });
 
-test("resolvePayoffLedgerSyncLedgerKey does not reuse paid-off or failed title matches", () => {
+test("resolvePayoffLedgerSyncLedgerKey does not reuse paid-off, failed or superseded title matches", () => {
   const existingRows = [
     createLedgerItem({
       ledgerKey: "paid_first_success",
@@ -241,6 +244,12 @@ test("resolvePayoffLedgerSyncLedgerKey does not reuse paid-off or failed title m
       title: "第一次小成功：复习完一门课并测试通过",
       currentStatus: "failed",
       updatedAt: "2026-04-05T10:00:02.000Z",
+    }),
+    createLedgerItem({
+      ledgerKey: "superseded_first_success",
+      title: "第一次小成功：复习完一门课并测试通过",
+      currentStatus: "superseded",
+      updatedAt: "2026-04-05T10:00:01.000Z",
     }),
   ];
 
@@ -274,6 +283,54 @@ test("sanitizePayoffLedgerSyncItem downgrades overdue without explicit payoff wi
   assert.equal(item.currentStatus, "pending_payoff");
   assert.equal(item.riskSignals.length, 1);
   assert.equal(item.riskSignals[0].code, "payoff_missing_progress");
+});
+
+test("applyPayoffMentionGuard keeps status and last-advanced chapter for a mere mention", () => {
+  const guarded = applyPayoffMentionGuard({
+    ledgerKey: "ku_fang",
+    currentStatus: "pending_payoff",
+    lastTouchedChapterOrder: 8,
+    progressKind: "mention",
+  }, { currentStatus: "hinted", lastTouchedChapterOrder: 5 });
+
+  assert.equal(guarded.currentStatus, "hinted");
+  assert.equal(guarded.lastTouchedChapterOrder, 5);
+});
+
+test("applyPayoffMentionGuard leaves advanced items untouched", () => {
+  const advanced = applyPayoffMentionGuard({
+    ledgerKey: "ku_fang",
+    currentStatus: "pending_payoff",
+    lastTouchedChapterOrder: 8,
+    progressKind: "advance",
+  }, { currentStatus: "hinted", lastTouchedChapterOrder: 5 });
+
+  assert.equal(advanced.currentStatus, "pending_payoff");
+  assert.equal(advanced.lastTouchedChapterOrder, 8);
+});
+
+test("applyPayoffMentionGuard keeps a new pure mention out of the advanced set", () => {
+  const guarded = applyPayoffMentionGuard({
+    ledgerKey: "ku_fang",
+    currentStatus: "hinted",
+    lastTouchedChapterOrder: 8,
+    progressKind: "mention",
+  }, null);
+
+  assert.equal(guarded.currentStatus, "hinted");
+  assert.equal(guarded.lastTouchedChapterOrder, null);
+});
+
+test("applyPayoffMentionGuard still lets author withdrawal and execution failure through", () => {
+  const withdrawn = applyPayoffMentionGuard({
+    ledgerKey: "ku_fang",
+    currentStatus: "superseded",
+    lastTouchedChapterOrder: 8,
+    progressKind: "mention",
+  }, { currentStatus: "pending_payoff", lastTouchedChapterOrder: 5 });
+
+  assert.equal(withdrawn.currentStatus, "superseded");
+  assert.equal(withdrawn.lastTouchedChapterOrder, 5);
 });
 
 test("book contract payoff sources keep stable refs and deterministic chapter windows", () => {

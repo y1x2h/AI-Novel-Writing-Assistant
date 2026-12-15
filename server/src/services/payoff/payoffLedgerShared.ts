@@ -14,7 +14,7 @@ type PayoffLedgerRowLike = {
   title: string;
   summary: string;
   scopeType: "book" | "volume" | "chapter";
-  currentStatus: "setup" | "hinted" | "pending_payoff" | "paid_off" | "failed" | "overdue";
+  currentStatus: "setup" | "hinted" | "pending_payoff" | "paid_off" | "failed" | "overdue" | "superseded";
   targetStartChapterOrder: number | null;
   targetEndChapterOrder: number | null;
   firstSeenChapterOrder: number | null;
@@ -120,7 +120,7 @@ export function normalizePayoffLedgerIdentity(value: string | null | undefined):
 }
 
 function isUnfinishedPayoffStatus(status: PayoffLedgerStatus): boolean {
-  return status !== "paid_off" && status !== "failed";
+  return status !== "paid_off" && status !== "failed" && status !== "superseded";
 }
 
 function hasExplicitPayoffWindow(item: PayoffLedgerSyncCandidate): boolean {
@@ -226,6 +226,29 @@ function isPendingLike(status: PayoffLedgerStatus): boolean {
   return status === "setup" || status === "hinted" || status === "pending_payoff";
 }
 
+/**
+ * 提及不等于推进：只是复述、回忆同一条伏笔时，既不能前移最近推进章，
+ * 也不能改变状态。作者撤回规划与正文执行失败属于模型给出的显式判断，保留原样。
+ */
+export function applyPayoffMentionGuard<T extends {
+  currentStatus: PayoffLedgerStatus;
+  lastTouchedChapterOrder?: number | null;
+  progressKind?: "advance" | "mention";
+}>(
+  item: T,
+  previous: { currentStatus: PayoffLedgerStatus; lastTouchedChapterOrder?: number | null } | null | undefined,
+): T {
+  if (item.progressKind !== "mention") {
+    return item;
+  }
+  const explicit = item.currentStatus === "superseded" || item.currentStatus === "failed";
+  return {
+    ...item,
+    currentStatus: explicit || !previous ? item.currentStatus : previous.currentStatus,
+    lastTouchedChapterOrder: previous ? previous.lastTouchedChapterOrder ?? null : null,
+  };
+}
+
 function isUrgent(item: PayoffLedgerItem, chapterOrder?: number | null): boolean {
   if (!chapterOrder || !isPendingLike(item.currentStatus)) {
     return false;
@@ -291,6 +314,7 @@ export function buildPayoffLedgerSummary(
     overdueCount: classified.overdueItems.length,
     paidOffCount: classified.paidOffItems.length,
     failedCount: items.filter((item) => item.currentStatus === "failed").length,
+    supersededCount: items.filter((item) => item.currentStatus === "superseded").length,
     updatedAt: items[0]?.updatedAt ?? null,
   };
 }
@@ -300,8 +324,8 @@ export function buildPayoffLedgerResponse(
   chapterOrder?: number | null,
 ): PayoffLedgerResponse {
   const orderedItems = items.slice().sort((left, right) => {
-    const leftPriority = left.currentStatus === "overdue" ? 0 : left.currentStatus === "pending_payoff" ? 1 : left.currentStatus === "hinted" ? 2 : left.currentStatus === "setup" ? 3 : left.currentStatus === "paid_off" ? 4 : 5;
-    const rightPriority = right.currentStatus === "overdue" ? 0 : right.currentStatus === "pending_payoff" ? 1 : right.currentStatus === "hinted" ? 2 : right.currentStatus === "setup" ? 3 : right.currentStatus === "paid_off" ? 4 : 5;
+    const leftPriority = left.currentStatus === "overdue" ? 0 : left.currentStatus === "pending_payoff" ? 1 : left.currentStatus === "hinted" ? 2 : left.currentStatus === "setup" ? 3 : left.currentStatus === "paid_off" ? 4 : left.currentStatus === "failed" ? 5 : 6;
+    const rightPriority = right.currentStatus === "overdue" ? 0 : right.currentStatus === "pending_payoff" ? 1 : right.currentStatus === "hinted" ? 2 : right.currentStatus === "setup" ? 3 : right.currentStatus === "paid_off" ? 4 : right.currentStatus === "failed" ? 5 : 6;
     if (leftPriority !== rightPriority) {
       return leftPriority - rightPriority;
     }
@@ -355,6 +379,9 @@ export function buildSyntheticPayoffIssues(
   }
 
   for (const item of items) {
+    if (item.currentStatus === "superseded") {
+      continue;
+    }
     for (const signal of item.riskSignals) {
       if (
         signal.code !== "payoff_paid_without_setup"

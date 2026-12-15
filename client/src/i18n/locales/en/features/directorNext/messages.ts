@@ -1083,6 +1083,7 @@ export default {
   "assetsPaidOff": "Paid off",
   "assetsPayoffFailed": "Payoff failed",
   "assetsPayoffOverdue": "Payoff overdue",
+  "assetsPayoffSuperseded": "Plan withdrawn",
   "assetsAvailable": "Available",
   "assetsHidden": "Hidden",
   "assetsBorrowed": "Borrowed",

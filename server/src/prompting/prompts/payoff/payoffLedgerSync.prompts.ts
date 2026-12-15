@@ -70,7 +70,7 @@ export const payoffLedgerSyncPrompt: PromptAsset<
   z.infer<typeof payoffLedgerSyncOutputSchema>
 > = {
   id: "novel.payoff_ledger.sync",
-  version: "v8",
+  version: "v9",
   cacheBoundary: {messageIndex:1,contentBlockIndex:0},
   taskType: "planner",
   mode: "structured",
@@ -89,6 +89,8 @@ export const payoffLedgerSyncPrompt: PromptAsset<
       "sourceRefs.kind 只能是 major_payoff、volume_open_payoff、chapter_payoff_ref、foreshadow_state、open_conflict、audit_issue。",
       "禁止输出旧别名 chapter_payoff 或 volume_open。",
       "scopeType 只能是 book、volume、chapter。",
+      "currentStatus 只能是 setup、hinted、pending_payoff、paid_off、failed、overdue、superseded。",
+      "progressKind 只能是 advance 或 mention；拿不准时省略，按推进处理。",
       "confidence 只能是 0-1 数字；拿不准就省略。",
     ].join(" "),
   },
@@ -120,6 +122,7 @@ export const payoffLedgerSyncPrompt: PromptAsset<
       "- paid_off：已经被明确兑现。",
       "- failed：已经明确失效、作废或被推翻。",
       "- overdue：已经超过合理目标窗口仍未兑现，必须被系统重点提醒。",
+      "- superseded：作者明确撤回了这条伏笔所依赖的规划（如阶段回报被替换、设定前提被改掉），它退出当前执行义务但保留历史记录。这不是写坏或写丢。",
       "",
       "章节定位规则：",
       "1. 优先返回 setupChapterOrder / payoffChapterOrder。",
@@ -140,6 +143,8 @@ export const payoffLedgerSyncPrompt: PromptAsset<
       "4. 如果没有足够铺垫就直接兑现，要保留该项并输出风险信号。",
       "5. 如果已经过了明确目标窗口仍未兑现，要标成 overdue；没有 targetStartChapterOrder / targetEndChapterOrder / payoffChapterOrder / payoffChapterId 时，不要标成 overdue，只能用 pending_payoff 加 riskSignals 提醒。",
       "6. 如果输入里只有提示和铺垫，没有明确兑现证据，不要误判为 paid_off。",
+      "7. superseded 只用于作者明确撤回该伏笔所依赖的规划：必须用 statusReason 写明撤回依据，并且不得填写 payoffChapterOrder / payoffChapterId。本章没有提到它、本轮对账没有命中它、或者它显得难写，都不构成撤回依据。已经 paid_off 的历史永远不得改成 superseded。",
+      "8. progressKind 区分提及与推进：只有正文里新增了证据、改变了风险或范围、改变了人物关系、或改变了读者/角色能得出的结论，才算 advance；只是提到、复述、回忆同一事实属于 mention。mention 时不得前移 lastTouchedChapterOrder，也不得改变 currentStatus。",
       "",
       "输出必须严格符合 payoffLedgerSyncOutputSchema。",
     ].join("\n")),
@@ -203,6 +208,14 @@ export const payoffLedgerSyncPrompt: PromptAsset<
       if (item.currentStatus === "paid_off" && !item.payoffChapterId && item.payoffChapterOrder == null) {
         throw new Error(`伏笔 ${item.ledgerKey} 已兑现时必须返回 payoffChapterOrder 或 payoffChapterId。`);
       }
+      if (item.currentStatus === "superseded") {
+        if (!item.statusReason?.trim()) {
+          throw new Error(`伏笔 ${item.ledgerKey} 标记为撤回规划时必须用 statusReason 写明作者撤回了哪条规划。`);
+        }
+        if (item.payoffChapterId || item.payoffChapterOrder != null) {
+          throw new Error(`伏笔 ${item.ledgerKey} 已撤回规划，不能同时填写兑现章节。`);
+        }
+      }
     }
     for (const requiredSource of input?.bookContractPayoffs ?? []) {
       const coveringItem = output.items.find((item) => item.sourceRefs.some((source) => (
@@ -223,11 +236,11 @@ export const payoffLedgerSyncPrompt: PromptAsset<
   },
 };
 
-/** Separate registered variant keeps the unbound v8 prompt and structured hint byte-for-byte unchanged. */
+/** Separate registered variant keeps the unbound v9 prompt and structured hint byte-for-byte unchanged. */
 export const outlinePayoffLedgerSyncPrompt: typeof payoffLedgerSyncPrompt = {
   ...payoffLedgerSyncPrompt,
   id: "novel.payoff_ledger.outline_sync",
-  version: "v3",
+  version: "v4",
   postValidate: (output, input, context) => {
     const errors: string[] = [];
     try { payoffLedgerSyncPrompt.postValidate?.(output, input, context); }

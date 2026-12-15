@@ -118,7 +118,7 @@ export function pushQualityFoundationArtifacts(
       targetId: target.targetId,
       contentRef: { table: "PayoffLedgerItem", id: item.id },
       updatedAt: item.updatedAt,
-      status: item.currentStatus === "failed" ? "stale" : "active",
+      status: item.currentStatus === "failed" || item.currentStatus === "superseded" ? "stale" : "active",
       contentHash: stableDirectorContentHash(compactHashParts([
         item.currentStatus,
         item.lastTouchedChapterId,

@@ -93,6 +93,7 @@ export class PlannerReplanService {
           overdueCount: 0,
           paidOffCount: 0,
           failedCount: 0,
+          supersededCount: 0,
           updatedAt: null,
         },
         items: [],

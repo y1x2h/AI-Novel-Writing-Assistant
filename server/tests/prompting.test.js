@@ -181,7 +181,7 @@ test("prompt registry exposes versioned planning assets", () => {
     "novel.framing.suggest@v1",
     "novel.production.characters@v2",
     "state.snapshot.extract@v5",
-    "novel.payoff_ledger.sync@v8",
+    "novel.payoff_ledger.sync@v9",
     "novel.characterDynamics.volumeProjection@v3",
     "novel.character_resource.extract_updates@v1",
     "storyMode.child.generate@v1",

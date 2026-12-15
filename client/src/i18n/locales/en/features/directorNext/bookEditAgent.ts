@@ -60,6 +60,7 @@ export default {
   "bookEditPayoffStatus_paid_off": "Paid off",
   "bookEditPayoffStatus_failed": "Dropped",
   "bookEditPayoffStatus_overdue": "Overdue",
+  "bookEditPayoffStatus_superseded": "Plan withdrawn",
   "bookEditResourceStatus_available": "Available",
   "bookEditResourceStatus_hidden": "Hidden / secret",
   "bookEditResourceStatus_borrowed": "Borrowed",

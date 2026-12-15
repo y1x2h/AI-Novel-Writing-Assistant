@@ -5,6 +5,7 @@ export default {
   "paidOff": "已回收",
   "noLongerActive": "已失效",
   "overdue": "已逾期",
+  "superseded": "已撤回规划",
   "unknown": "未知",
   "noLimit": "未限定",
   "wholeBook": "全书",

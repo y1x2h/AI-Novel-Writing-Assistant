@@ -71,6 +71,7 @@ export const BOOK_EDIT_PAYOFF_STATUSES = [
   "paid_off",
   "failed",
   "overdue",
+  "superseded",
 ] as const;
 
 export type BookEditPayoffStatus = (typeof BOOK_EDIT_PAYOFF_STATUSES)[number];

@@ -23,6 +23,7 @@ export async function prepareChapterPlan(novelId: string, chapterId: string, opt
       overdueCount: 0,
       paidOffCount: 0,
       failedCount: 0,
+      supersededCount: 0,
       updatedAt: null,
     },
     items: [],

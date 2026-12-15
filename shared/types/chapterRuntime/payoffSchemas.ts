@@ -2,7 +2,7 @@ import { z } from "zod";
 import { auditSeveritySchema } from "./qualitySchemas.js";
 
 const payoffLedgerScopeTypeSchema = z.enum(["book", "volume", "chapter"]);
-const payoffLedgerStatusSchema = z.enum(["setup", "hinted", "pending_payoff", "paid_off", "failed", "overdue"]);
+const payoffLedgerStatusSchema = z.enum(["setup", "hinted", "pending_payoff", "paid_off", "failed", "overdue", "superseded"]);
 
 export const runtimePayoffLedgerSourceRefSchema = z.object({
   kind: z.enum(["major_payoff", "volume_open_payoff", "chapter_payoff_ref", "foreshadow_state", "open_conflict", "audit_issue"]),
@@ -59,6 +59,7 @@ export const runtimePayoffLedgerSummarySchema = z.object({
   overdueCount: z.number().int().nonnegative(),
   paidOffCount: z.number().int().nonnegative(),
   failedCount: z.number().int().nonnegative(),
+  supersededCount: z.number().int().nonnegative(),
   updatedAt: z.string().nullable().optional(),
 });
 

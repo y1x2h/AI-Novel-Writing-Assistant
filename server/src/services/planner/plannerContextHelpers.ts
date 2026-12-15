@@ -269,7 +269,7 @@ export function buildPlannerPayoffLedgerContext(ledger: PayoffLedgerResponse, ch
     .slice(0, 4)
     .map((item) => `${item.title} | ${item.statusReason ?? item.summary}`);
   const touchNowItems = ledger.items
-    .filter((item) => item.currentStatus !== "paid_off" && item.currentStatus !== "failed")
+    .filter((item) => item.currentStatus !== "paid_off" && item.currentStatus !== "failed" && item.currentStatus !== "superseded")
     .filter((item) => (
       (typeof item.targetStartChapterOrder === "number" && item.targetStartChapterOrder <= chapterOrder)
       || (typeof item.targetEndChapterOrder === "number" && item.targetEndChapterOrder <= chapterOrder + 1)
@@ -284,10 +284,11 @@ export function buildPlannerPayoffLedgerContext(ledger: PayoffLedgerResponse, ch
     .map((item) => `${item.title} | 已在第${item.lastTouchedChapterOrder ?? "?"}章附近兑现`);
 
   return [
-    `账本摘要：待兑现=${ledger.summary.pendingCount}，紧急=${ledger.summary.urgentCount}，逾期=${ledger.summary.overdueCount}，已兑现=${ledger.summary.paidOffCount}`,
+    `账本摘要：待兑现=${ledger.summary.pendingCount}，紧急=${ledger.summary.urgentCount}，逾期=${ledger.summary.overdueCount}，已兑现=${ledger.summary.paidOffCount}，已撤回规划=${ledger.summary.supersededCount}`,
     `当前未兑现项：${pendingItems.join("；") || "无"}`,
     `当前逾期项：${overdueItems.join("；") || "无"}`,
     `本章应触碰项：${touchNowItems.join("；") || "无"}`,
     `最近一次已兑现项：${recentlyPaidOff.join("；") || "无"}`,
+    "已撤回规划的伏笔不再需要兑现，也不要因为本章没提到它而重新打开。",
   ].join("\n");
 }

@@ -564,6 +564,7 @@ export function buildRuntimeLedgerFromCanonical(
       overdueCount: overdueItems.length,
       paidOffCount: 0,
       failedCount: 0,
+      supersededCount: 0,
       updatedAt: snapshot.createdAt,
     },
   };

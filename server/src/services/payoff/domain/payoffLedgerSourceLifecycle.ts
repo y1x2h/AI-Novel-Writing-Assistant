@@ -30,7 +30,7 @@ function readBookContractRefId(source: PayoffLedgerSourceRef): string | null {
 }
 
 function isTerminal(status: PayoffLedgerStatus): boolean {
-  return status === "paid_off" || status === "failed";
+  return status === "paid_off" || status === "failed" || status === "superseded";
 }
 
 export function resolveSupersededBookContractLedgerKeys(

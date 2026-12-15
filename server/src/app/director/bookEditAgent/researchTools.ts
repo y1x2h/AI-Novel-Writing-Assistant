@@ -183,7 +183,7 @@ async function runReadLedgers(
     if (filter === "all") return true;
     if (filter === "overdue") return item.currentStatus === "overdue";
     if (filter === "paid_off") return item.currentStatus === "paid_off";
-    return item.currentStatus !== "paid_off" && item.currentStatus !== "failed";
+    return item.currentStatus !== "paid_off" && item.currentStatus !== "failed" && item.currentStatus !== "superseded";
   });
 
   const lines: string[] = [];

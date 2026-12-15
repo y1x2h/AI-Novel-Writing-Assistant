@@ -5,6 +5,7 @@ export default {
   "paidOff": "Paid off",
   "noLongerActive": "No longer active",
   "overdue": "Overdue",
+  "superseded": "Plan withdrawn",
   "unknown": "Unknown",
   "noLimit": "No limit",
   "wholeBook": "Whole book",

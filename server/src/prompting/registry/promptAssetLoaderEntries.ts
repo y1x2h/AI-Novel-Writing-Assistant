@@ -619,7 +619,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/payoff/payoffLedgerSync.prompts").outlinePayoffLedgerSyncPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.payoff_ledger.sync@v8",
+    key: "novel.payoff_ledger.sync@v9",
     load: () => require("../prompts/payoff/payoffLedgerSync.prompts").payoffLedgerSyncPrompt as UnknownPromptAsset,
   },
   {

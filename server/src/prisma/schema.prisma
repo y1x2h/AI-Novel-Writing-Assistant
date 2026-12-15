@@ -294,6 +294,7 @@ enum PayoffLedgerStatus {
   paid_off
   failed
   overdue
+  superseded
 }
 
 enum StyleBindingTargetType {
