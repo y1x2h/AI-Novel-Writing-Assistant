@@ -34,6 +34,7 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 - [自动导演外部通知与动作边界](./workflows/auto-director-channels.md)
 - [简易创作模式](./product/simple-creation-mode.md)
 - [章节生产链路](./workflows/chapter-production-chain.md)
+- [非正史走向推演](./workflows/narrative-forecast.md)
 - [章节检查重试策略](./workflows/chapter-review-retry-policy.md)
 - [审稿问题分级与双证据约束](./workflows/chapter-review-issue-triage.md)
 - [人工正文保存与时间线版本边界](./workflows/manual-chapter-timeline.md)

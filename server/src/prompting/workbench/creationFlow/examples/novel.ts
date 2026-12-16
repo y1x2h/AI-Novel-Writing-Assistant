@@ -400,4 +400,17 @@ export const novelExamples: Record<string, unknown> = {
     goalSummary: "〈本章目标〉", chapterSummary: "〈本章概要〉", styleSummary: "〈写法约束〉",
     characterStateSummary: "〈人物当前状态〉", worldConstraintSummary: "〈世界设定约束〉",
     macroContextSummary: "〈全书主线〉", constraintsText: "〈写作限制〉" },
+  "novel.narrative.forecast@v1": {
+    novelTitle: "〈书名〉",
+    genreLabel: "〈题材〉",
+    bookPositioning: "〈作品定位与卖点〉",
+    divergence: "〈想检验的分歧〉",
+    baseChapter: 3,
+    horizon: 4,
+    branchCount: 3,
+    storyTimeLabel: "〈当前故事时间〉",
+    characterDigest: "〈主要角色摘要〉",
+    recentChapterDigest: "〈近期章节摘要〉",
+    openHookDigest: "〈尚未回收的线索〉",
+  },
 };

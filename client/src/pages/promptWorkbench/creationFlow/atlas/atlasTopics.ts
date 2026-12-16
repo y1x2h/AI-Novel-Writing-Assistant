@@ -248,6 +248,10 @@ export const atlasScopes: AtlasScope[] = [
           ["director.issue.assessment", "评估导演遇到的问题"],
           ["director.state_proposal_resolution", "判断状态提案"],
         ] },
+      { id: "direction-forecast", title: "推演后续走向", description: "从当前章节写出几条互不影响的后续走向，只用于比较方向，不会写进正史。", steps: [],
+        prompts: [
+          ["novel.narrative.forecast", "推演后续走向"],
+        ] },
     ],
   },
   {

@@ -133,6 +133,10 @@ const topicKeys:Record<string,Record<"title"|"description",string>>={
   "guidance": {
     "title": "flowWritingAssistantsAndReferenceSearch",
     "description": "flowWritingAssistantsProvideGuidanceAndAnswersWhileThe"
+  },
+  "direction-forecast": {
+    "title": "flowForecastSubsequentDirections",
+    "description": "flowCompareIsolatedDirectionsFromTheCurrentChapter"
   }
 };
 const promptKeys:Record<string,string>={
@@ -285,6 +289,7 @@ const promptKeys:Record<string,string>={
   "novel.director.manual_edit_impact": "flowAssessManualChanges",
   "director.issue.assessment": "flowAssessDirectorIssues",
   "director.state_proposal_resolution": "flowAssessAStateProposal",
+  "novel.narrative.forecast": "flowForecastSubsequentDirections",
   "creation.short_story.reference.extract": "flowDevelopShortStoryReferenceMaterial",
   "novel.short_story.plan": "flowPlanAShortStory",
   "novel.short_story.segment.write": "flowGenerateAShortStorySection",

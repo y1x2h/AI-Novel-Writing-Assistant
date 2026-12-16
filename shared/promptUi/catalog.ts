@@ -71,6 +71,7 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.characterDynamics.chapterExtract":["角色关系变化提取","Character relationship changes"],
   "novel.character_resource.extract_updates":["角色资源变化提取","Character resource updates"],
   "novel.timeline.extractor":["时间线提取","Timeline extraction"],
+  "novel.narrative.forecast":["非正史走向推演","Non-canon direction forecast"],
   "world.consistency.check":["世界观一致性检查","World consistency review"],
   "world.deepening.integrate_answers":["整合世界补充回答","Integrate worldbuilding answers"],
   "world.import.extract":["世界设定提取","Worldbuilding extraction"],
@@ -78,6 +79,7 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
 };
 
 export const descriptions: Readonly<Record<string, DisplayPair>> = {
+  "novel.narrative.forecast":["从当前章节推演若干条互相隔离、永远不会写进正史的后续走向，附角色抉择、投影变化、风险与成立理由。","Forecasts several isolated directions from the current chapter that never enter canon, with character decisions, projected changes, risks and rationale."],
   "novel.director.direction_pair":["从同一个开书想法拟定两条故事路线，调整它们在哪些地方拉开差异，以及怎样一句话说清选择。","Develops two story directions from one idea, clarifies their differences and explains each choice in one sentence."],
   "novel.director.candidates":["把两条已定方向分别展开成完整方案，调整主角选择、核心冲突、开篇和后续推进的差别。","Develops two chosen directions into full proposals, with distinct protagonist choices, central conflicts, openings and story progression."],
   "novel.director.candidate_titles":["调整自动导演为开书候选取名的方法、书名风格示例和首选标准，用于首次起名和重做标题组。","Sets the director's naming approach, title style examples and selection criteria for initial and regenerated title suggestions."],

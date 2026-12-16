@@ -4730,3 +4730,23 @@ model OutlineFeedbackRun {
   updatedAt DateTime @updatedAt
   @@index([projectId, createdAt])
 }
+
+/// 非正史多分支推演：只保存供作者比较方向的计划材料。
+model NarrativeForecast {
+  id                 String   @id @default(cuid())
+  novelId            String
+  divergence         String
+  horizon            Int
+  baseChapter        Int
+  branchCount        Int
+  contextFingerprint String
+  status             String   @default("active")
+  branchesJson       String   @default("[]")
+  provider           String?
+  model              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([novelId, status, createdAt])
+}
+

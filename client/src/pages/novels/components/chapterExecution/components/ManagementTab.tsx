@@ -14,6 +14,7 @@ import ChapterExecutionResultPanel from "./ResultPanel";
 import {chapterMatchesQueueFilter} from "../domain/chapterState";
 import {type AssetTabKey,type QueueFilterKey} from "../domain/types";
 import DirectorTakeoverEntryPanel from "../../DirectorTakeoverEntryPanel";
+import NarrativeForecastPanel from "./ForecastPanel";
 
 export default function ChapterManagementTab(props: ChapterTabViewProps) {
   const {i18n:chapterUiI18n} = useUiTranslation("novelChapterExecution");
@@ -105,7 +106,7 @@ export default function ChapterManagementTab(props: ChapterTabViewProps) {
 
   const [assetTab, setAssetTab] = useState<AssetTabKey>("content");
   const [queueFilter, setQueueFilter] = useState<QueueFilterKey>("all");
-  const [rightRailTab, setRightRailTab] = useState<"insights" | "reference" | "agent">("insights");
+  const [rightRailTab, setRightRailTab] = useState<"insights" | "reference" | "agent" | "forecast">("insights");
 
   const openAuditIssues = useMemo(
     () => chapterAuditReports.flatMap((report) => report.issues.filter((issue) => issue.status === "open").map((issue) => ({
@@ -217,7 +218,7 @@ export default function ChapterManagementTab(props: ChapterTabViewProps) {
             <Tabs
               value={rightRailTab}
               onValueChange={(value) => {
-                const nextTab = value as "insights" | "reference" | "agent";
+                const nextTab = value as "insights" | "reference" | "agent" | "forecast";
                 if (nextTab === "reference" && assetTab === "content") {
                   setAssetTab("taskSheet");
                 }
@@ -225,10 +226,11 @@ export default function ChapterManagementTab(props: ChapterTabViewProps) {
               }}
               className="flex h-full min-h-0 flex-col"
             >
-              <TabsList className="grid h-auto w-full shrink-0 grid-cols-3 rounded-xl bg-muted/50 p-1.5">
+              <TabsList className="grid h-auto w-full shrink-0 grid-cols-4 rounded-xl bg-muted/50 p-1.5">
                 <TabsTrigger value="insights" className="rounded-lg px-3 py-2 text-sm">{uiI18n.t("activity", {ns: "novelChapterExecution"})}</TabsTrigger>
                 <TabsTrigger value="reference" className="rounded-lg px-3 py-2 text-sm">{uiI18n.t("contextDiagnostics", {ns: "novelChapterExecution"})}</TabsTrigger>
                 <TabsTrigger value="agent" className="rounded-lg px-3 py-2 text-sm">{uiI18n.t("aiExecution", {ns: "novelChapterExecution"})}</TabsTrigger>
+                <TabsTrigger value="forecast" className="rounded-lg px-3 py-2 text-sm">{uiI18n.t("narrativeForecast", {ns: "novelChapterExecution"})}</TabsTrigger>
               </TabsList>
               <TabsContent value="insights" className="mt-3 min-h-0 flex-1">
                 <ChapterExecutionInsightsSidebar
@@ -329,6 +331,9 @@ export default function ChapterManagementTab(props: ChapterTabViewProps) {
                   repairRunStatus={repairRunStatus}
                   repairStreamingChapterId={repairStreamingChapterId}
                 />
+              </TabsContent>
+              <TabsContent value="forecast" className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
+                <NarrativeForecastPanel novelId={novelId} selectedChapter={selectedChapter} />
               </TabsContent>
             </Tabs>
           </div>

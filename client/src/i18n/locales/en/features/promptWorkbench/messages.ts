@@ -560,6 +560,8 @@ export default {
   "flowAssessManualChanges": "Assess manual changes",
   "flowAssessDirectorIssues": "Assess director issues",
   "flowAssessAStateProposal": "Assess a state proposal",
+  "flowForecastSubsequentDirections": "Forecast subsequent directions",
+  "flowCompareIsolatedDirectionsFromTheCurrentChapter": "Forecast independent directions from the current chapter to compare options; they never enter canon.",
   "flowDevelopShortStoryReferenceMaterial": "Develop short story reference material",
   "flowPlanAShortStory": "Plan a short story",
   "flowGenerateAShortStorySection": "Generate a short story section",

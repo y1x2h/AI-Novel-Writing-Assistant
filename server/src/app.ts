@@ -27,6 +27,7 @@ import agentRunsRouter from "./routes/agentRuns";
 import autoDirectorChannelCallbacksRouter from "./routes/autoDirectorChannelCallbacks";
 import autoDirectorFollowUpsRouter from "./routes/autoDirectorFollowUps";
 import bookAnalysisRouter from "./routes/bookAnalysis";
+import narrativeForecastRouter from "./routes/narrativeForecast";
 import characterRouter from "./routes/character";
 import characterConversationRouter from "./modules/characterConversation/http/characterConversationRoutes";
 import visualAssetRouter from "./modules/visualAssets/http/visualAssetRoutes";
@@ -160,6 +161,7 @@ export function createApp() {
   app.use("/api/agent-catalog", agentCatalogRouter);
   app.use("/api/agent-runs", agentRunsRouter);
   app.use("/api/book-analysis", bookAnalysisRouter);
+  app.use("/api/narrative-forecast", narrativeForecastRouter);
   app.use("/api/genres", genreRouter);
   app.use("/api/story-modes", storyModeRouter);
   app.use("/api/knowledge", knowledgeRouter);

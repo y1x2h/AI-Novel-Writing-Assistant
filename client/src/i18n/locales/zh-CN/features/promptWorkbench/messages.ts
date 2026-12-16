@@ -560,6 +560,8 @@ export default {
   "flowAssessManualChanges": "评估手动修改影响",
   "flowAssessDirectorIssues": "评估导演遇到的问题",
   "flowAssessAStateProposal": "判断状态提案",
+  "flowForecastSubsequentDirections": "推演后续走向",
+  "flowCompareIsolatedDirectionsFromTheCurrentChapter": "从当前章节写出几条互不影响的后续走向，只用于比较方向，不会写进正史。",
   "flowDevelopShortStoryReferenceMaterial": "提炼短篇参考素材",
   "flowPlanAShortStory": "规划短篇故事",
   "flowGenerateAShortStorySection": "生成短篇片段",

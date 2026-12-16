@@ -527,6 +527,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/timelineExtractor.prompts").timelineExtractorPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.narrative.forecast@v1",
+    load: () => require("../prompts/novel/narrativeForecast.prompts").narrativeForecastPrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.chapter_editor.workspace_diagnosis@v4",
     load: () => require("../prompts/novel/chapterEditor/workspaceDiagnosis.prompts").chapterEditorWorkspaceDiagnosisPrompt as UnknownPromptAsset,
   },

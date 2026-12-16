@@ -26,6 +26,7 @@ export const NOVEL_PROMPT_BUDGETS = {
   chapterReview: 2600,
   chapterRepair: 2200,
   chapterSummary: 1000,
+  narrativeForecast: 3200,
 } as const;
 
 const VOLUME_STRATEGY_OUTPUT_TOKEN_FLOOR = 1_800;
